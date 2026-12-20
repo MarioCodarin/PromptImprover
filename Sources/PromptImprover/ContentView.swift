@@ -1,62 +1,6 @@
 import SwiftUI
 import PromptCore
 
-// MARK: - Model menu
-
-struct ModelMenu: View {
-    @EnvironmentObject var store: EndpointStore
-    @EnvironmentObject var vm: ImproverViewModel
-
-    var body: some View {
-        Menu {
-            ForEach(store.endpoints) { e in
-                Section(e.name) {
-                    if e.models.isEmpty { Text("No models yet. Fetch them in Settings.") }
-                    ForEach(e.models, id: \.self) { m in
-                        Button { store.select(e, model: m) } label: {
-                            if e.id == store.selected?.id && m == e.selectedModel {
-                                Label(m, systemImage: "checkmark")
-                            } else { Text(m) }
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button("Refresh models") {
-                guard let e = store.selected else { return }
-                Task {
-                    do { try await store.refreshModels(e) }
-                    // A background failure must not clobber a run's own error banner.
-                    catch { vm.reportBackground("Couldn't load models: \(error.localizedDescription)") }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(statusColor).frame(width: 6, height: 6)
-                Text(shortName(store.selected?.selectedModel) ?? "Choose model")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(store.selected?.name ?? "")
-    }
-
-    /// The dot is a status light, so it has to have more than one state. It was unconditionally
-    /// green: the panel said "ready" with no key stored and no model picked.
-    var statusColor: Color {
-        guard let e = store.selected else { return .secondary }
-        guard store.hasKey(e) else { return .warn }
-        return e.selectedModel == nil ? .secondary : .ok
-    }
-
-    /// Menu labels ignore frame limits, so a long model id is cut here. The full id is in the menu.
-    private func shortName(_ m: String?) -> String? {
-        guard let m else { return nil }
-        return m.count > 18 ? String(m.prefix(16)) + "…" : m
-    }
-}
-
 // MARK: - Questions
 
 struct QuestionsCard: View {
@@ -419,18 +363,104 @@ private struct Thumbs: View {
 
 // MARK: - Small pieces
 
-struct KeyBanner: View {
+/// Inline API-key setup in the bar. The key is only stored after the catalog fetch succeeds, so a
+/// typo keeps the card visible with an explanation instead of hiding it and failing a run later.
+final class ConnectUI: ObservableObject {
+    @Published var key = ""
+    @Published var busy = false
+    @Published var error: String?
+    @Published var reveal = false
+}
+
+struct ConnectCard: View {
+    @EnvironmentObject var store: EndpointStore
     @EnvironmentObject var ui: QuickBarUI
-    private func showSettings() { ui.openSettings() }
-    var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(Color.warn).frame(width: 6, height: 6).frame(width: 16)
-            Text("Add an API key to start").font(.ui)
-            Spacer()
-            Button("Settings") { showSettings() }.buttonStyle(QuietButtonStyle())
+    @StateObject private var state = ConnectUI()
+
+    private var placeholder: String { store.selected?.keyPlaceholder ?? "Paste your key" }
+    private var subtitle: String {
+        if store.selected?.isOrcaRouter == true {
+            return "Paste your OrcaRouter API key (sk-orca-…). Stored in the macOS Keychain."
         }
-        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
-        .card(radius: 12)
+        return "Paste an API key for this endpoint. Stored in the macOS Keychain."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Circle().fill(Color.warn).frame(width: 6, height: 6)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(store.selected?.name ?? "Provider").font(.heading)
+                    Text(subtitle).font(.meta).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if let url = store.selected?.consoleURL {
+                    Button("Get a key") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(QuietButtonStyle())
+                        .help("Open the OrcaRouter console")
+                }
+                Button("Settings") { ui.openSettings() }.buttonStyle(QuietButtonStyle())
+            }
+
+            HStack(spacing: 6) {
+                Group {
+                    if state.reveal {
+                        TextField("API key", text: $state.key, prompt: Text(placeholder))
+                    } else {
+                        SecureField("API key", text: $state.key, prompt: Text(placeholder))
+                    }
+                }
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, design: .monospaced))
+                .disabled(state.busy)
+                .onSubmit { Task { await connect() } }
+
+                Button { state.reveal.toggle() } label: {
+                    Image(systemName: state.reveal ? "eye.slash" : "eye")
+                        .font(.ui).foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(state.busy)
+                .help(state.reveal ? "Hide" : "Show")
+
+                Button(state.busy ? "Connecting…" : "Save & connect") { Task { await connect() } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(state.busy || state.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .onChange(of: state.key) { if state.error != nil { state.error = nil } }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+
+            if let err = state.error {
+                Label(err, systemImage: "xmark.circle.fill")
+                    .font(.meta).foregroundStyle(Color.bad)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(14)
+        .card(radius: 14)
+    }
+
+    private func connect() async {
+        guard !state.busy, let e = store.selected else { return }
+        let k = state.key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { state.error = "Enter an API key first."; return }
+        state.busy = true
+        state.error = nil
+        do {
+            _ = try await store.connect(e, apiKey: k)
+            // The card is keyed to the endpoint it was opened for, so a selection change while the
+            // request was in flight has already replaced its state; only touch our own field if not.
+            if store.selected?.id == e.id { state.key = "" }
+        } catch {
+            state.error = error.localizedDescription
+        }
+        state.busy = false
     }
 }
 

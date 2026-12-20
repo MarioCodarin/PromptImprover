@@ -24,7 +24,7 @@ public enum LLMError: LocalizedError {
         case .badURL(let u): return "Invalid base URL: \(u)"
         case .http(let code, let body): return "HTTP \(code): \(body.prefix(400))"
         case .api(let msg): return msg
-        case .missingKey: return "No API key set for this endpoint. Open Settings (⌘,)."
+        case .missingKey: return "No API key set for this endpoint. Add one from the connect card or Settings (⌘,)."
         case .truncated: return "The model's reply was cut off before it finished. Try again, or pick a model with a larger output limit."
         case .stalled(let s): return "The endpoint stopped sending for \(Int(s)) seconds."
         case .deadline: return "The run hit its time limit."
@@ -59,17 +59,22 @@ public enum LLMError: LocalizedError {
 public final class UsageTracker {
     private let lock = NSLock()
     private var _input = 0, _output = 0, _cached = 0, _cacheWrites = 0
+    private var _costUSD = 0.0, _sawCost = false
 
     public var inputTokens: Int { lock.withLock { _input } }
     public var outputTokens: Int { lock.withLock { _output } }
     public var cachedTokens: Int { lock.withLock { _cached } }
     /// Anthropic cache writes, billed above the input rate. Zero on the chat-completions format.
     public var cacheWriteTokens: Int { lock.withLock { _cacheWrites } }
+    /// Exact billed cost when the gateway reports it inline (`X-OrcaRouter-Include-Cost`).
+    /// Nil means "not reported", never "free".
+    public var costUSD: Double? { lock.withLock { _sawCost ? _costUSD : nil } }
 
     private var lastInput = 0
     private var lastOutput = 0
     private var lastCached = 0
     private var lastWrites = 0
+    private var lastCost = 0.0
 
     /// Called once per request. Anthropic reports cumulative totals per message, so the deltas
     /// have to be measured against the start of *that* message, not the whole run.
@@ -79,11 +84,12 @@ public final class UsageTracker {
             lastOutput = 0
             lastCached = 0
             lastWrites = 0
+            lastCost = 0
         }
     }
 
-    public func observe(input: Int, output: Int, cached: Int, writes: Int = 0) {
-        guard input > 0 || output > 0 else { return }
+    public func observe(input: Int, output: Int, cached: Int, writes: Int = 0, cost: Double? = nil) {
+        guard input > 0 || output > 0 || cost != nil else { return }
         lock.withLock {
             _input += max(0, input - lastInput)
             _output += max(0, output - lastOutput)
@@ -95,6 +101,12 @@ public final class UsageTracker {
             lastWrites = max(lastWrites, writes)
             lastInput = max(lastInput, input)
             lastOutput = max(lastOutput, output)
+            if let cost {
+                // Like Anthropic's token counts, an inline cost is cumulative within one call.
+                _costUSD += max(0, cost - lastCost)
+                lastCost = max(lastCost, cost)
+                _sawCost = true
+            }
         }
     }
 
@@ -219,7 +231,7 @@ public struct LLMClient: LLMTransport {
     private func request(_ path: String, timeout: TimeInterval = 60) throws -> URLRequest {
         // The `--vm` probe kills the transport to exercise the error paths on demand.
         if poison.isDead { throw URLError(.cannotConnectToHost) }
-        let base = endpoint.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let base = endpoint.requestBase
         guard let url = URL(string: "\(base)/\(path)"), let scheme = url.scheme?.lowercased() else {
             throw LLMError.badURL(endpoint.baseURL)
         }
@@ -238,6 +250,11 @@ public struct LLMClient: LLMTransport {
             req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         }
+        // OrcaRouter can report the exact billed cost on the usage object. Harmless if a proxy
+        // drops the header; the field is simply absent and cost stays nil.
+        if endpoint.isOrcaRouter {
+            req.setValue("true", forHTTPHeaderField: "X-OrcaRouter-Include-Cost")
+        }
         return req
     }
 
@@ -251,10 +268,60 @@ public struct LLMClient: LLMTransport {
         let (data, resp) = try await URLSession.shared.data(
             for: try request(endpoint.format == .anthropic ? "models?limit=1000" : "models"))
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw LLMError.http(http.statusCode, redact(String(decoding: data, as: UTF8.self)))
+            let raw = String(decoding: data, as: UTF8.self)
+            throw LLMError.http(http.statusCode, redact(Self.errorMessage(from: raw)))
         }
-        struct List: Decodable { struct M: Decodable { let id: String }; let data: [M] }
-        return try JSONDecoder().decode(List.self, from: data).data.map(\.id).sorted()
+        return try Self.parseModels(data, format: endpoint.format)
+    }
+
+    /// Pulls the human message out of an OpenAI/OrcaRouter-style error envelope; falls back to the
+    /// raw body when a gateway returns plain text.
+    public static func errorMessage(from body: String) -> String {
+        guard let data = body.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return body
+        }
+        if let err = obj["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty {
+            return msg
+        }
+        if let msg = obj["error"] as? String, !msg.isEmpty { return msg }
+        if let msg = obj["message"] as? String, !msg.isEmpty { return msg }
+        return body
+    }
+
+    /// Reads `/models` and keeps only models this client can chat with.
+    ///
+    /// A rich catalog (OrcaRouter lists image, video, audio, embedding and system-one models beside
+    /// the chat ones) carries `endpoint_capabilities` and `supported_endpoint_types`. Showing those
+    /// in the picker only produces a 400 when picked. A plain OpenAI-shaped response has neither
+    /// field and is left untouched.
+    public static func parseModels(_ data: Data, format: APIFormat = .openAI) throws -> [String] {
+        struct List: Decodable {
+            struct M: Decodable {
+                let id: String
+                let capabilities: [String]?
+                let endpointTypes: [String]?
+                enum CodingKeys: String, CodingKey {
+                    case id
+                    case capabilities = "endpoint_capabilities"
+                    case endpointTypes = "supported_endpoint_types"
+                }
+            }
+            let data: [M]
+        }
+        let list = try JSONDecoder().decode(List.self, from: data)
+        let wanted: Set<String> = format == .anthropic
+            ? ["anthropic_messages", "chat_completions"]
+            : ["chat_completions"]
+        return list.data.compactMap { m in
+            if let caps = m.capabilities, !caps.isEmpty {
+                return caps.contains(where: wanted.contains) ? m.id : nil
+            }
+            // No capability list: a router/provider with empty supported types (e.g. an internal
+            // utility model) is not a chat model either. No metadata at all means a plain catalog.
+            if let types = m.endpointTypes, types.isEmpty { return nil }
+            return m.id
+        }.sorted()
     }
 
     // MARK: Chat (streaming)
@@ -449,7 +516,7 @@ public struct LLMClient: LLMTransport {
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             var text = ""
             for try await line in bytes.lines { text += line; if text.count > 4000 { break } }
-            throw LLMError.http(http.statusCode, redact(text))
+            throw LLMError.http(http.statusCode, redact(Self.errorMessage(from: text)))
         }
 
         var sawData = false, stray = ""
@@ -549,7 +616,8 @@ public struct LLMClient: LLMTransport {
             usage.observe(input: Self.anthropicInput(nested),
                           output: (nested["output_tokens"] as? NSNumber)?.intValue ?? 0,
                           cached: (nested["cache_read_input_tokens"] as? NSNumber)?.intValue ?? 0,
-                          writes: (nested["cache_creation_input_tokens"] as? NSNumber)?.intValue ?? 0)
+                          writes: (nested["cache_creation_input_tokens"] as? NSNumber)?.intValue ?? 0,
+                          cost: (nested["cost_usd"] as? NSNumber)?.doubleValue)
             return
         }
         guard let u = obj["usage"] as? [String: Any] else { return }
@@ -559,7 +627,8 @@ public struct LLMClient: LLMTransport {
             ?? (u["output_tokens"] as? NSNumber)?.intValue ?? 0
         let cached = ((u["prompt_tokens_details"] as? [String: Any])?["cached_tokens"] as? NSNumber)?.intValue
             ?? (u["cache_read_input_tokens"] as? NSNumber)?.intValue ?? 0
-        usage.observe(input: input, output: output, cached: cached)
+        usage.observe(input: input, output: output, cached: cached,
+                      cost: (u["cost_usd"] as? NSNumber)?.doubleValue)
     }
 
     private func stopReason(from obj: [String: Any]) -> String? {

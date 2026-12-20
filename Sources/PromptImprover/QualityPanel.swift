@@ -52,6 +52,12 @@ struct QualityPanel: View {
         return l.isClean ? .ok : .warn
     }
 
+    /// Small amounts get enough decimals to show a non-zero figure (a short call can cost $0.0004).
+    private static func formatCost(_ value: Double) -> String {
+        let digits = value > 0 && value < 0.001 ? 5 : (value < 0.01 ? 4 : 3)
+        return "$" + String(format: "%.\(digits)f", value)
+    }
+
     // MARK: Sections
 
     private var scores: some View {
@@ -82,8 +88,9 @@ struct QualityPanel: View {
                     .font(.meta).foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Cost is part of the result.
-            Text("\(vm.calls) model call\(vm.calls == 1 ? "" : "s") · \(String(format: "%.1f", vm.elapsed))s · \(vm.tokensIn) in / \(vm.tokensOut) out")
+            // Cost is part of the result. OrcaRouter reports the exact billed amount; others don't.
+            let cost = vm.costUSD.map { " · " + Self.formatCost($0) } ?? ""
+            Text("\(vm.calls) model call\(vm.calls == 1 ? "" : "s") · \(String(format: "%.1f", vm.elapsed))s · \(vm.tokensIn) in / \(vm.tokensOut) out\(cost)")
                 .font(.figure)
                 .foregroundStyle(.tertiary)
         }

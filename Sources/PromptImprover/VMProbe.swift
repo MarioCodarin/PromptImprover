@@ -69,6 +69,7 @@ enum VMProbe {
         let goodLint = vm.lint
         check("the run produced a prompt", !good.isEmpty, "\(good.count) chars")
         check("the run produced a lint score", goodLint != nil)
+        if rigor.writesTests { check("the run produced acceptance tests", vm.evalSuite != nil) }
 
         // Kill the transport underneath the view model. Every retry will fail.
         client.poison.kill()
@@ -82,6 +83,10 @@ enum VMProbe {
               "output is \(vm.output.count) chars, expected \(good.count)")
         check("a failed refine keeps its structure score", vm.lint?.score == goodLint?.score,
               "lint \(vm.lint.map { "\($0.score)" } ?? "nil")")
+        // The snapshot has to restore everything the prompt owns, not just its text and score.
+        if rigor.writesTests {
+            check("a failed refine keeps its acceptance tests", vm.evalSuite != nil)
+        }
         check("a failed refine leaves a copyable result", !vm.output.isEmpty)
 
         // ---- 2. Cancel mid-write must not ship a fragment as a finished prompt. ------------

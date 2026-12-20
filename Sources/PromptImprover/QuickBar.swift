@@ -199,6 +199,8 @@ final class QuickBarController: NSObject {
             let w = NSWindow(contentViewController: host)
             w.title = "Prompt Improver Settings"
             w.styleMask = [.titled, .closable, .miniaturizable]
+            // Same dark graphite appearance as the bar, so the two windows read as one app.
+            w.appearance = NSAppearance(named: .darkAqua)
             w.isReleasedWhenClosed = false
             w.center()
             settingsWindow = w

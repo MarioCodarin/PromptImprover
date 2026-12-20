@@ -11,13 +11,22 @@ struct QuickBarView: View {
     @EnvironmentObject var ui: QuickBarUI
 
     private var missingKey: Bool { store.selected.map { !store.hasKey($0) } ?? true }
+    /// Reset the connect card (and its typed key) whenever the endpoint id or URL changes, so a
+    /// key typed for one origin can never be submitted after the endpoint is repointed elsewhere.
+    private var connectIdentity: String {
+        guard let e = store.selected else { return "none" }
+        return "\(e.id.uuidString)|\(e.requestBase)"
+    }
     private var hasResult: Bool { !vm.output.isEmpty || vm.isBusy }
     private var showExpanded: Bool { vm.expanded && hasResult }
 
     var body: some View {
         VStack(spacing: 8) {
-            if let err = vm.error { ErrorRow(message: err) }
-            if missingKey { KeyBanner() }
+            // Pressing return with no key already shows the connect card; don't repeat it as an error.
+            if let err = vm.error, !(missingKey && err == LLMError.missingKey.errorDescription) {
+                ErrorRow(message: err)
+            }
+            if missingKey { ConnectCard().id(connectIdentity) }
 
             if showExpanded {
                 ExpandedResult()
@@ -39,6 +48,11 @@ struct QuickBarView: View {
         .environment(\.colorScheme, .dark)
         .animation(.enter, value: vm.phase)
         .animation(.enter, value: vm.expanded)
+        // The missing-key error is suppressed while the connect card is visible; clear it once a
+        // key arrives so it cannot pop back up as a stale banner after connecting.
+        .onChange(of: missingKey) {
+            if !missingKey, vm.error == LLMError.missingKey.errorDescription { vm.error = nil }
+        }
         .task {
             guard !vm.didAutoFetch, let e = store.selected, store.hasKey(e) else { return }
             vm.didAutoFetch = true

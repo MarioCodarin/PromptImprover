@@ -154,7 +154,7 @@ expect "a labelled section counts as a section" 0 "All 17 structural checks pass
   -- "$BIN" --lint "$LABELED" --target "System prompt"
 
 expect "the view model keeps the prompt when a refine dies" 0 "vm probe: all green" \
-  -- "$BIN" --vm "$BASE/v1" --key k --model mock --rigor Fast
+  -- "$BIN" --vm "$BASE/v1" --key k --model mock --rigor deep
 
 # `--rigor` is parsed case-insensitively. The `?? .fast` fallback lived in the `--vm` path, so the
 # case that actually regressed is a lower-case depth there; `--e2e` fell back to Standard, which is

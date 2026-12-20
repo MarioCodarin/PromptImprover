@@ -8,14 +8,22 @@ final class SettingsUI: ObservableObject { @Published var editingID: UUID? }
 final class EditorModel: ObservableObject {
     let id: UUID
     @Published var key = ""
+    @Published var savedKey = ""
+    /// The origin (scheme + host + port) the current saved or drafted key was entered for.
+    @Published var keyOrigin: String?
+    /// True when the endpoint already had a valid origin when the editor opened; a brand-new
+    /// endpoint may be typed URL-first or key-first without its draft being cleared mid-typing.
+    @Published var originLocked = false
     @Published var reveal = false
+    @Published var query = ""
     @Published var status: (ok: Bool, text: String)?
     @Published var loading = false
     init(id: UUID) { self.id = id }
 }
 
 struct SettingsView: View {
-    @AppStorage("settings.tab") private var tab = "profile"
+    // First run lands on Endpoints: that is where the API key goes. Remembered after that.
+    @AppStorage("settings.tab") private var tab = "endpoints"
 
     var body: some View {
         TabView(selection: $tab) {
@@ -28,6 +36,7 @@ struct SettingsView: View {
             FeedbackSettings()
                 .tabItem { Label("Feedback", systemImage: "hand.thumbsup") }.tag("feedback")
         }
+        .tint(.spark)
         .frame(width: 700, height: 540)
     }
 }
@@ -175,7 +184,7 @@ struct Avatar: View {
             .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.66, blue: 0.3), Color(red: 1, green: 0.4, blue: 0.32)],
+            .background(Circle().fill(LinearGradient(colors: [Color(red: 0.92, green: 0.56, blue: 0.36), Color.spark],
                                                      startPoint: .topLeading, endPoint: .bottomTrailing)))
     }
 }
@@ -200,7 +209,7 @@ private struct FeedbackSettings: View {
 
             Section("Learned preferences") {
                 if profiles.learnedPreferences.isEmpty {
-                    Text("Rate a few prompts with 👍 or 👎. When a tag shows up twice, it becomes a preference.")
+                    Text("Rate a few prompts with the thumbs up or down buttons. When a tag shows up twice, it becomes a preference.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else {
                     ForEach(profiles.learnedPreferences, id: \.self) { p in
@@ -311,7 +320,28 @@ private struct EndpointEditor: View {
     @EnvironmentObject var store: EndpointStore
     @StateObject var model: EditorModel
 
+    /// Reasoning effort values the unified OpenAI/OrcaRouter syntax understands. A legacy custom
+    /// value already saved on an endpoint is kept and shown too.
+    private static let efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+    private static func effortLabel(_ value: String) -> String {
+        switch value.lowercased() {
+        case "none": return "None"
+        case "minimal": return "Minimal"
+        case "low": return "Low"
+        case "medium": return "Medium"
+        case "high": return "High"
+        case "xhigh": return "Extra high"
+        case "max": return "Max"
+        default: return value.capitalized
+        }
+    }
+
     private var current: Endpoint? { store.endpoints.first { $0.id == model.id } }
+
+    private var keyIsDirty: Bool {
+        model.key.trimmingCharacters(in: .whitespacesAndNewlines) != model.savedKey
+    }
 
     /// Binding straight into the store, so edits are saved immediately and never overwrite newer data.
     private func field<T>(_ kp: WritableKeyPath<Endpoint, T>, fallback: T) -> Binding<T> {
@@ -320,28 +350,71 @@ private struct EndpointEditor: View {
             set: { v in guard var e = current else { return }; e[keyPath: kp] = v; store.update(e) })
     }
 
-    /// Changing the host drops the stored key, so a key is never sent to a host it wasn't entered for.
+    /// Changing the origin (scheme, host or port) drops the stored/drafted key and catalog, so a
+    /// key is never sent to a host it wasn't entered for. Origin comparison trims surrounding
+    /// whitespace, so a pasted `" https://other/v1"` cannot slip past it.
     private var baseURL: Binding<String> {
         Binding(
             get: { current?.baseURL ?? "" },
             set: { v in
                 guard var e = current else { return }
-                let hostChanged = URL(string: e.baseURL)?.host != URL(string: v)?.host
                 e.baseURL = v
+                guard let newOrigin = e.origin else {
+                    // Still an incomplete URL: save the text but keep keys/models tied to the
+                    // last valid origin until a real host appears.
+                    store.update(e)
+                    model.status = nil
+                    return
+                }
+                // A brand-new endpoint has no baseline host yet: let the URL be typed without
+                // clearing a key drafted before it. Once saved, changes are guarded below.
+                if !model.originLocked, !store.hasKey(e) {
+                    model.keyOrigin = newOrigin
+                    store.update(e)
+                    model.status = nil
+                    return
+                }
+                guard newOrigin != model.keyOrigin else {
+                    store.update(e)
+                    model.status = nil
+                    return
+                }
+                // A different scheme, host or port: models and the key belong to the old origin.
+                e.models = []
+                e.selectedModel = nil
                 store.update(e)
-                if hostChanged && store.hasKey(e) {
-                    store.setAPIKey("", for: e)
+                let hadStored = store.hasKey(e)
+                let hadDirty = keyIsDirty
+                if hadStored { store.setAPIKey("", for: e) }
+                model.status = nil
+                if hadStored || hadDirty {
                     model.key = ""
+                    model.savedKey = ""
                     model.status = (false, "Host changed, so the key was removed. Enter the key for the new host.")
                 }
+                model.keyOrigin = newOrigin
             })
     }
 
-    private var key: Binding<String> {
-        Binding(get: { model.key }, set: { v in
-            model.key = v
-            if let e = current { store.setAPIKey(v, for: e) }
-        })
+    private var format: Binding<APIFormat> {
+        Binding(
+            get: { current?.format ?? .openAI },
+            set: { v in
+                guard var e = current else { return }
+                e.format = v
+                store.update(e)
+                model.status = nil
+            })
+    }
+
+    /// Typing a replacement key clears an old test error so it cannot sit above "Unsaved changes".
+    private var keyField: Binding<String> {
+        Binding(
+            get: { model.key },
+            set: { v in
+                model.key = v
+                if model.status != nil { model.status = nil }
+            })
     }
 
     var body: some View {
@@ -354,61 +427,124 @@ private struct EndpointEditor: View {
                 HStack(spacing: 6) {
                     Group {
                         if model.reveal {
-                            TextField("API key", text: key, prompt: Text("Paste your key"))
+                            TextField("API key", text: keyField, prompt: Text(e.keyPlaceholder))
                         } else {
-                            SecureField("API key", text: key, prompt: Text("Paste your key"))
+                            SecureField("API key", text: keyField, prompt: Text(e.keyPlaceholder))
                         }
                     }
                     .font(.system(.body, design: .monospaced))
+                    .disabled(model.loading)
                     .onSubmit { Task { await test() } }
 
                     Button { model.reveal.toggle() } label: {
                         Image(systemName: model.reveal ? "eye.slash" : "eye")
                     }
                     .buttonStyle(.borderless)
+                    .disabled(model.loading)
                     .help(model.reveal ? "Hide" : "Show")
+
+                    if keyIsDirty {
+                        Button("Save") { saveKey() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.loading)
+                            .help("Save this key to the macOS Keychain")
+                    }
                 }
 
-                HStack {
+                HStack(spacing: 8) {
                     if let s = model.status {
                         Label(s.text, systemImage: s.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(s.ok ? Color.green : Color.red)
                             .textSelection(.enabled)
-                            .lineLimit(2)
+                            .lineLimit(3)
+                            .help(s.text)
+                    } else if keyIsDirty {
+                        Label("Unsaved changes", systemImage: "pencil")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if store.hasKey(e) {
+                        Label("Stored in your macOS Keychain", systemImage: "lock.fill")
+                            .font(.caption).foregroundStyle(.secondary)
                     } else {
-                        Label("Saved to your macOS Keychain as you type", systemImage: "lock.fill")
+                        Label("No key saved yet", systemImage: "lock.open")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if let url = e.consoleURL {
+                        Link("Get a key", destination: url).font(.caption)
+                    }
+                    if store.hasKey(e) {
+                        Button("Remove", role: .destructive) { removeKey() }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .disabled(model.loading)
+                            .help("Remove the stored key from the macOS Keychain")
+                    }
                     Button(model.loading ? "Testing…" : "Test & fetch models") { Task { await test() } }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.loading)
                 }
             } header: {
                 Text("API key")
+            } footer: {
+                if e.isOrcaRouter {
+                    let host = URL(string: e.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host
+                    Text("OrcaRouter keys start with sk-orca-. Saved only when you press Save or Test & fetch models, stored in your macOS Keychain, never in preferences, and sent only to \(host ?? "this endpoint").")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             Section("Connection") {
                 TextField("Name", text: field(\.name, fallback: ""))
+                    .disabled(model.loading)
                 TextField("Base URL", text: baseURL)
                     .font(.system(.body, design: .monospaced))
-                Picker("Format", selection: field(\.format, fallback: .openAI)) {
+                    .disabled(model.loading)
+                Picker("Format", selection: format) {
                     ForEach(APIFormat.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .disabled(model.loading)
             }
 
             Section("Model") {
-                Picker("Default model", selection: field(\.selectedModel, fallback: nil)) {
-                    if e.models.isEmpty { Text("Test the key to load models").tag(String?.none) }
-                    ForEach(e.models, id: \.self) { Text($0).tag(Optional($0)) }
+                if e.models.isEmpty {
+                    Text("Test the key to load the model catalog.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    if e.models.count > 8 {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
+                            TextField("Search \(e.models.count) models", text: $model.query)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12))
+                            if !model.query.isEmpty {
+                                Button { model.query = "" } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.secondary)
+                                        .frame(width: 20, height: 20).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("Clear search")
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.06)))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                    }
+                    modelList(e)
                 }
                 Picker("Reasoning effort", selection: field(\.reasoningEffort, fallback: nil)) {
                     Text("Model default").tag(String?.none)
-                    ForEach(["off", "low", "high", "max"], id: \.self) { Text($0.capitalized).tag(Optional($0)) }
+                    ForEach(Self.efforts, id: \.self) { Text(Self.effortLabel($0)).tag(Optional($0)) }
+                    if let r = e.reasoningEffort, !Self.efforts.contains(r) {
+                        Text(Self.effortLabel(r)).tag(Optional(r))
+                    }
                 }
                 .disabled(e.format == .anthropic)
+                Text("Clarify, review and tests lower medium or higher to low; the write keeps your setting.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
@@ -419,15 +555,113 @@ private struct EndpointEditor: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { model.key = store.apiKey(for: e) ?? "" }
+        .onAppear {
+            let saved = store.apiKey(for: e) ?? ""
+            model.key = saved
+            model.savedKey = saved
+            model.keyOrigin = e.origin
+            model.originLocked = e.origin != nil
+        }
+    }
+
+    @ViewBuilder
+    private func modelList(_ e: Endpoint) -> some View {
+        let query = model.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matches = query.isEmpty ? e.models : e.models.filter { $0.lowercased().contains(query) }
+        if matches.isEmpty {
+            Text(query.isEmpty ? "No models loaded." : "No model matches “\(model.query)”.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(matches, id: \.self) { m in
+                        Button { setModel(m, on: e) } label: {
+                            HStack(spacing: 6) {
+                                Text(m)
+                                    .font(.system(size: 12))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 6)
+                                if e.selectedModel == m {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(Color.spark)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(e.selectedModel == m ? Color.white.opacity(0.08) : Color.clear))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(m)
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(matches.count) * 25 + 4, 165))
+        }
+    }
+
+    private func setModel(_ m: String, on e: Endpoint) {
+        guard var c = current else { return }
+        c.selectedModel = m
+        store.update(c)
+    }
+
+    @discardableResult
+    private func saveKey() -> Bool {
+        guard let e = current else { return false }
+        guard e.origin != nil else {
+            model.status = (false, "Enter a valid Base URL before saving the key.")
+            return false
+        }
+        let trimmed = model.key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard store.setAPIKey(trimmed, for: e) else {
+            model.status = (false, "Couldn't save the API key to the macOS Keychain.")
+            return false
+        }
+        model.key = trimmed
+        model.savedKey = trimmed
+        model.keyOrigin = e.origin
+        model.originLocked = true
+        model.status = nil
+        return true
+    }
+
+    private func removeKey() {
+        guard let e = current else { return }
+        _ = store.setAPIKey("", for: e)
+        model.key = ""
+        model.savedKey = ""
+        model.keyOrigin = e.origin
+        if e.origin != nil { model.originLocked = true }
+        model.status = nil
     }
 
     private func test() async {
-        guard let e = current else { return }
+        guard !model.loading, let e = current else { return }
+        let candidate = model.key.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A drafted key is tested before it is saved, so a typo never overwrites a working key.
+        if keyIsDirty {
+            guard !candidate.isEmpty else { model.status = (false, "Enter an API key first."); return }
+            model.loading = true; defer { model.loading = false }
+            do {
+                let updated = try await store.connect(e, apiKey: candidate)
+                model.savedKey = candidate
+                model.keyOrigin = e.origin
+                model.originLocked = true
+                model.status = (true, "Connected · \(updated.models.count) models")
+            } catch {
+                model.status = (false, error.localizedDescription)
+            }
+            return
+        }
         guard store.hasKey(e) else { model.status = (false, "Enter an API key first."); return }
         model.loading = true; defer { model.loading = false }
         do {
             let updated = try await store.refreshModels(e)
+            model.originLocked = true
             model.status = (true, "Connected · \(updated.models.count) models")
         } catch {
             model.status = (false, error.localizedDescription)

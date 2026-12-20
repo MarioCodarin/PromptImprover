@@ -52,6 +52,8 @@ final class ImproverViewModel: ObservableObject {
     @Published var copied = false
     @Published var expanded = false
     @Published var rated: Bool? = nil   // nil = not rated yet for the current output
+    /// Exact billed cost when the gateway reports it, or nil when it does not.
+    @Published var costUSD: Double?
 
     /// Evidence behind the prompt, shown in the quality panel.
     @Published var diagnosis: Diagnosis?
@@ -87,7 +89,19 @@ final class ImproverViewModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var runID = 0
     /// The last finished, linted prompt and its evidence, restored if a later stage is interrupted.
-    private var lastGood: (output: String, history: [ChatMessage], lint: PromptLinter.Report?, critique: Critique?)?
+    /// Everything a prompt owns is in the snapshot: a failed refine must not silently drop its
+    /// acceptance tests, repair verdict or timeout flag either.
+    private struct Snapshot {
+        var output: String
+        var history: [ChatMessage]
+        var lint: PromptLinter.Report?
+        var critique: Critique?
+        var evalSuite: EvalSuite?
+        var repairOutcome: RepairOutcome
+        var repairNote: String?
+        var timedOut: Bool
+    }
+    private var lastGood: Snapshot?
     /// Time the model was working, not wall clock: answering questions and the idle time before
     /// a refine are excluded. `workedBefore` is what earlier stages of this run already spent;
     /// `streamStarted` is when the stage in flight began.
@@ -136,7 +150,7 @@ final class ImproverViewModel: ObservableObject {
         error = nil; analysis = ""; questions = []; output = ""; history = []; lastGood = nil; expanded = false
         diagnosis = nil; critique = nil; lint = nil; evalSuite = nil; calls = 0
         repairOutcome = .none; repairNote = nil; timedOut = false
-        tokensIn = 0; tokensOut = 0
+        tokensIn = 0; tokensOut = 0; costUSD = nil; rated = nil; copied = false
         workedBefore = 0; streamStarted = Date(); elapsed = 0
 
         // `askQuestions` decides whether the run stops for answers, not whether clarify happens:
@@ -193,7 +207,10 @@ final class ImproverViewModel: ObservableObject {
     func refine() {
         let instr = refineText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !instr.isEmpty, !output.isEmpty, phase == .done, let pipeline else { return }
-        lastGood = (output, history, lint, critique)
+        lastGood = Snapshot(output: output, history: history, lint: lint, critique: critique,
+                            evalSuite: evalSuite, repairOutcome: repairOutcome,
+                            repairNote: repairNote, timedOut: timedOut)
+        error = nil
         refineText = ""
         task?.cancel()
         runID += 1
@@ -235,7 +252,9 @@ final class ImproverViewModel: ObservableObject {
         case .lint(let report):
             // The text on screen is now a finished, linted prompt: something a stop may restore.
             lint = report
-            lastGood = (output, history, report, critique)
+            lastGood = Snapshot(output: output, history: history, lint: report, critique: critique,
+                                evalSuite: evalSuite, repairOutcome: repairOutcome,
+                                repairNote: repairNote, timedOut: timedOut)
         case .critique(let c):
             critique = c
             // The review describes the text `lastGood` holds; a Stop during repair must keep both.
@@ -246,8 +265,13 @@ final class ImproverViewModel: ObservableObject {
             case .applied: repairOutcome = .applied; repairNote = nil
             case .reverted(let why): repairOutcome = .reverted; repairNote = why
             }
+            // Keep the snapshot in step with the events after its `.lint`, so a Stop in a later
+            // stage does not restore an older repair verdict.
+            lastGood?.repairOutcome = repairOutcome
+            lastGood?.repairNote = repairNote
         case .tests(let suite):
             evalSuite = suite
+            lastGood?.evalSuite = suite
         case .finished(let r):
             output = r.prompt
             lint = r.lint
@@ -263,6 +287,7 @@ final class ImproverViewModel: ObservableObject {
             calls = r.calls
             tokensIn = r.tokensIn
             tokensOut = r.tokensOut
+            costUSD = client?.usage.costUSD
             elapsed = workedBefore + r.elapsed
             lastGood = nil
             phase = .done
@@ -287,6 +312,7 @@ final class ImproverViewModel: ObservableObject {
         if let usage = client?.usage {
             tokensIn = usage.inputTokens
             tokensOut = usage.outputTokens
+            costUSD = usage.costUSD
         }
         phase = output.isEmpty ? .idle : .done
         if output.isEmpty { expanded = false }
@@ -297,7 +323,7 @@ final class ImproverViewModel: ObservableObject {
         draft = ""; analysis = ""; questions = []; output = ""; error = nil
         phase = .idle; expanded = false; lastGood = nil; history = []
         diagnosis = nil; critique = nil; lint = nil; evalSuite = nil; calls = 0; elapsed = 0
-        tokensIn = 0; tokensOut = 0; repairOutcome = .none; repairNote = nil; timedOut = false
+        tokensIn = 0; tokensOut = 0; costUSD = nil; repairOutcome = .none; repairNote = nil; timedOut = false
         rated = nil; copied = false
     }
 
@@ -371,6 +397,10 @@ final class ImproverViewModel: ObservableObject {
         history = good.history
         lint = good.lint
         critique = good.critique
+        evalSuite = good.evalSuite
+        repairOutcome = good.repairOutcome
+        repairNote = good.repairNote
+        timedOut = good.timedOut
         lastGood = nil
         return true
     }
@@ -391,6 +421,13 @@ final class ImproverViewModel: ObservableObject {
             lint = nil
             critique = nil
             evalSuite = nil
+        }
+        // A failed run still spent what it spent, restored prompt or not.
+        elapsed = workedBefore + Date().timeIntervalSince(streamStarted)
+        if let usage = client?.usage {
+            tokensIn = usage.inputTokens
+            tokensOut = usage.outputTokens
+            costUSD = usage.costUSD
         }
         phase = output.isEmpty ? .idle : .done
     }

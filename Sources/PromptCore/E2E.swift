@@ -96,7 +96,7 @@ public enum E2E {
                     // Sent verbatim as `reasoning_effort`, so `--effort loww` reached the provider
                     // and failed there with a 400 that read like a model problem. The accepted
                     // values are the ones the wire format defines.
-                    let allowed = ["low", "medium", "high", "none", "minimal", "xhigh"]
+                    let allowed = ["low", "medium", "high", "none", "minimal", "xhigh", "max"]
                     guard allowed.contains(v.lowercased()) else {
                         FileHandle.standardError.write(Data(
                             "unknown effort \(v) — use one of: \(allowed.joined(separator: ", "))\n".utf8))
@@ -199,8 +199,11 @@ public enum E2E {
             guard let r = result else { return bail("the pipeline ended without a result") }
             calls = r.calls
 
+            // Explicit prices win; otherwise use the exact billed cost the gateway reported inline
+            // (OrcaRouter sends it on the usage object when asked).
             let cost = client.usage.cost(inputPerM: c.priceIn, outputPerM: c.priceOut,
                                          readRatio: c.format == .anthropic ? 0.1 : 0.5)
+                ?? client.usage.costUSD
             print("")
             print("── result ─────────────────────────────────────────")
             print("calls \(calls) · \(String(format: "%.1f", r.elapsed + (stageTimes["clarify"] ?? 0)))s · structure \(r.lint.score)/100"

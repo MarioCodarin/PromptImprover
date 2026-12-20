@@ -1171,6 +1171,45 @@ public enum SelfTest {
         let opts = LLMClient.Options.call(.clarify, budget: .unbounded(), endpointEffort: nil)
         check("budget: no max_tokens on the chat-completions wire", opts.maxTokens == nil && opts.outputCeiling == 1200)
 
+        // MARK: OrcaRouter endpoint, catalog filter and billed cost
+
+        check("endpoint: OrcaRouter is the first preset",
+              Endpoint.presets.first?.isOrcaRouter == true
+                  && Endpoint.presets.first?.baseURL == "https://api.orcarouter.ai/v1")
+        check("endpoint: OrcaRouter is recognised by host", Endpoint.orcaRouter.isOrcaRouter
+              && Endpoint.orcaRouter.consoleURL != nil
+              && !Endpoint.openAI.isOrcaRouter)
+        let catalog = """
+        {"object":"list","data":[
+          {"id":"anthropic/claude-sonnet-4.6","endpoint_capabilities":["chat_completions","anthropic_messages"]},
+          {"id":"openai/tts-1","endpoint_capabilities":["audio_speech"],"supported_endpoint_types":["openai"]},
+          {"id":"orcarouter/auto","supported_endpoint_types":["openai","anthropic"]},
+          {"id":"codex-auto-review","supported_endpoint_types":[]},
+          {"id":"plain-model"}
+        ]}
+        """
+        let parsedModels = (try? LLMClient.parseModels(Data(catalog.utf8))) ?? []
+        check("models: rich catalogs drop non-chat models, plain ones pass through",
+              parsedModels == ["anthropic/claude-sonnet-4.6", "orcarouter/auto", "plain-model"],
+              "got \(parsedModels)")
+
+        let billed = UsageTracker()
+        billed.beginCall()
+        billed.observe(input: 100, output: 50, cached: 0, cost: 0.001)
+        billed.observe(input: 100, output: 60, cached: 0, cost: 0.003)   // cumulative within one call
+        billed.beginCall()
+        billed.observe(input: 50, output: 20, cached: 0, cost: 0.002)
+        check("usage: billed cost accumulates across calls and deltas",
+              abs((billed.costUSD ?? 0) - 0.005) < 1e-9, "got \(String(describing: billed.costUSD))")
+        check("usage: cost stays nil when the gateway did not report it",
+              UsageTracker().costUSD == nil)
+        check("errors: a JSON error envelope surfaces its message, not raw JSON",
+              LLMClient.errorMessage(from: #"{"error":{"message":"Invalid API key","type":"orcarouter_api_error"}}"#) == "Invalid API key")
+        check("errors: a plain-text error body is left alone",
+              LLMClient.errorMessage(from: "upstream timed out") == "upstream timed out")
+        check("e2e: --effort max is accepted",
+              E2E.parse(["--e2e", "https://example.test/v1", "--effort", "max"])?.effort == "max")
+
         // The watchdog waits longer for the first line than between lines: a reasoning model on a
         // chat-completions gateway is silent while it thinks.
         let t0 = Date()

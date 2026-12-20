@@ -21,11 +21,13 @@ Write what you want in a few words. The app reads it, asks a few short questions
   - **System prompt:** a reusable system prompt.
   - **Chat message:** a compact single message.
 - **Refine.** Ask for changes such as "shorter", "add a table" or "for Claude Code" without starting over.
-- **Any endpoint.** Works with APIs in the OpenAI format (`/chat/completions`) or the Anthropic format (`/messages`).
-  - **OpenAI** is set up by default.
-  - Presets: OpenAI, Anthropic, OpenRouter, Ollama, or any custom URL.
-  - The model list is fetched from `GET /models`.
-  - Optional `reasoning_effort` setting.
+- **OrcaRouter by default, any endpoint if you prefer.** Works with APIs in the OpenAI format (`/chat/completions`) or the Anthropic format (`/messages`).
+  - **OrcaRouter** (`https://api.orcarouter.ai/v1`) is set up by default, with its auto router (`orcarouter/auto`) preselected and a **Get a key** link to the console.
+  - **Configurable API key.** Paste it in the connect card right above the bar or in Settings → Endpoints. It is stored only in the macOS Keychain; `sk-orca-…` keys work as-is. A stored key is never moved to a different host.
+  - Presets: OrcaRouter, OpenAI, Anthropic, OpenRouter, Ollama, or any custom URL.
+  - The model list is fetched from `GET /models`, filtered to chat-capable models when the catalog declares its capabilities, and searchable in the bar and in Settings.
+  - Optional `reasoning_effort` setting with OrcaRouter's unified levels (`low` … `max`).
+  - **Exact cost.** On OrcaRouter the app asks for the gateway's inline billed cost (`X-OrcaRouter-Include-Cost`) and shows it in the quality panel; other providers show tokens only.
 - **Personalization (Settings → Profile).** Role, expertise, tone, detail level, prompt language, usual agent, and "always include" rules. The analyzer skips questions your profile already answers. "What the model sees" shows exactly what is sent.
 - **Feedback (Settings → Feedback).** Rate each prompt 👍/👎 with quick tags. A tag that appears at least twice in your last 30 ratings becomes a *learned preference* that shapes future prompts. You can turn this off.
 - **Open at login.** Uses `SMAppService`. It turns on the first time the app runs, and you can switch it off in Settings → General.
@@ -45,11 +47,10 @@ There is no prebuilt binary: you build it yourself. The app is ad-hoc signed, no
 
 Then:
 
-1. Click the `>_✦` icon in the menu bar → the ✦ on the left of the bar → **Settings…** (⌘,).
-2. In **Endpoints**, pick a preset (or add your own URL) and paste your API key.
-3. Press **Test & fetch models**.
-4. Optional: fill in **Profile**.
-5. Type an idea in the bar and press **↩**.
+1. Click the `>_✦` icon in the menu bar. The bar opens with a **Connect** card: paste your OrcaRouter API key (create one from **Get a key**) and press **Save & connect**.
+2. Or open **Settings…** (⌘,) → **Endpoints** (the default tab): pick a preset or custom URL, paste the key, and press **Test & fetch models**. OrcaRouter's auto router is preselected, and the model popover in the bar searches the whole catalog by provider.
+3. Optional: fill in **Profile**.
+4. Type an idea in the bar and press **↩**.
 
 | Shortcut | Action |
 |---|---|
@@ -62,9 +63,9 @@ Then:
 
 ## Privacy & security
 
-- **API keys** are stored only in the macOS Keychain, readable only while your Mac is unlocked and never synced to other devices. Keys are never written to preferences or logs, and they are hidden in error messages.
-- A key is **sent only over HTTPS**. Plain `http` is allowed only for `localhost`, `127.0.0.1` or `::1`, for example Ollama. Changing an endpoint's host removes its stored key.
-- Your **draft, answers and profile** go to the endpoint you selected. Your name is never sent; it's only used for the greeting in the panel.
+- **API keys** are stored only in the macOS Keychain, readable only while your Mac is unlocked and never synced to other devices. Keys are never written to preferences or logs, and they are hidden in error messages. You can change or remove the key any time in Settings → Endpoints; the inline connect card stores a key only after the catalog fetch succeeds.
+- A key is **sent only over HTTPS**. Plain `http` is allowed only for `localhost`, `127.0.0.1` or `::1`, for example Ollama. Changing an endpoint's host removes its stored key, so it is never sent to a host it wasn't entered for.
+- Your **draft, answers and profile** go to the endpoint you selected (OrcaRouter by default). Your name is never sent; it's only used for the greeting in the panel.
 - **Profile and ratings** are stored locally in UserDefaults. Ratings hold tags only, never prompt text.
 - The app is ad-hoc signed, so macOS may ask once to allow Keychain access after each rebuild.
 
@@ -130,8 +131,8 @@ Sources/PromptCore/           — the pipeline, importable on its own
 ├── Pipeline.swift            PromptPipeline: the only orchestration (clarify → write → lint → review → repair → tests), as an event stream
 ├── Budget.swift              Deadline, stall timeout, per-stage output ceilings and effort
 ├── PromptEngine.swift        One model call per stage, plus revise for Refine
-├── LLMClient.swift           LLMTransport protocol; both wire formats, SSE, stall watchdog, retry within budget, parameter fallback
-├── Endpoint.swift            Endpoint value type and presets
+├── LLMClient.swift           LLMTransport protocol; both wire formats, SSE, stall watchdog, retry within budget, parameter fallback, model-catalog filter, cost usage
+├── Endpoint.swift            Endpoint value type, OrcaRouter default and presets
 ├── MetaPrompts.swift         Every meta-prompt and the brief composer
 ├── Rubric.swift              12 axes, target weights, defect taxonomy
 ├── PipelineModel.swift       What flows between stages: Finding, Diagnosis, Critique, EvalSuite, Rigor
@@ -145,10 +146,11 @@ Sources/PromptCore/           — the pipeline, importable on its own
 Sources/PromptImprover/       — the macOS app
 ├── PromptImproverApp.swift   MenuBarExtra + Settings scenes, menu bar icon, CLI hooks
 ├── ImproverViewModel.swift   Pipeline events → published UI state; cancel and restore rules
-├── ContentView.swift         PanelView: composer, questions, preview/expanded result, feedback
-├── QualityPanel.swift        Structure score, review issues, repair outcome, linter findings, tests
+├── ContentView.swift         PanelView: composer, connect card, questions, preview/expanded result, feedback
+├── ModelPicker.swift         Searchable model popover grouped by provider
+├── QualityPanel.swift        Structure score, review issues, repair outcome, linter findings, tests, cost
 ├── SettingsView.swift        General (depth) · Profile · Endpoints · Feedback tabs
-├── Endpoints.swift           EndpointStore, Keychain wrapper
+├── Endpoints.swift           EndpointStore, OrcaRouter default/migration, Keychain wrapper
 ├── Profile.swift             UserProfile, feedback tags, learned preferences
 ├── VMProbe.swift             Headless driver for the view model: restore, cancel mid-repair/review, depth (--vm)
 ├── QuickBar*.swift           The bar above the Dock
@@ -163,7 +165,7 @@ build.sh                      SwiftPM build → self-test → .app bundle (LSUIE
 ## Verifying it
 
 ```sh
-./Tests/run_tests.sh      # 199 offline checks, then 33 pipeline checks against a mock provider
+./Tests/run_tests.sh      # 207 offline checks, then 33 pipeline checks against a mock provider
 ./build.sh                # runs the self-test before bundling; a regression in the prompts fails the build
 ```
 
@@ -181,7 +183,7 @@ Every flag, so nothing has to be found by reading `main`:
 
 | Flag | On | Meaning |
 |---|---|---|
-| `--selftest` | — | run the 199 offline checks, exit non-zero on any failure |
+| `--selftest` | — | run the 207 offline checks, exit non-zero on any failure |
 | `--dump-prompts` | — | print all 14 system prompts in full with a token estimate, so a prompt edit can be read as a diff |
 | `--lint <file>` | — | lint one file, print score and issues, exit 1 if not clean |
 | `--target "…"` | lint, e2e | `Agent task` · `System prompt` · `Chat message`; sets which sections are required |
@@ -191,7 +193,7 @@ Every flag, so nothing has to be found by reading `main`:
 | `--format openai\|anthropic` | e2e | force the wire format instead of taking it from the endpoint; any other value is rejected |
 | `--draft "…"` | e2e | the starting draft; without it a fixed sample draft is used |
 | `--answer-questions` | e2e | fill each clarifying question with its recorded default |
-| `--effort <value>` | e2e | reasoning effort (`low` `medium` `high` `none` `minimal` `xhigh`); a typo is rejected, since the value goes straight onto the wire |
+| `--effort <value>` | e2e | reasoning effort (`low` `medium` `high` `none` `minimal` `xhigh` `max`); a typo is rejected, since the value goes straight onto the wire |
 | `--out <file>` | e2e | write the prompt, and `<name>.tests.md` beside it |
 | `--price-in` `--price-out` | e2e | dollars per million tokens, to print the run's cost |
 | `--json` | e2e | *also* write a JSON summary — `<out>.json`, or `e2e-result.json` in the current directory. The trace still prints |
@@ -203,9 +205,9 @@ Every flag, so nothing has to be found by reading `main`:
 
 `--e2e` takes `--answer-questions` to fill each clarifying question with its recorded default. Without it the harness can only simulate a user who skipped every question, which makes `silent-defaults` fire where the app would be clean. `--effort` sets a reasoning effort so the 400 fallback for that parameter is reachable.
 
-`--vm` covers the half `--e2e` cannot reach. It drives the real `ImproverViewModel` — the same object the window binds to — and asserts the sixteen invariants that only exist in the state machine. The load-bearing ones: a refine that dies restores the prompt it replaced instead of destroying it; a cancel mid-write ships no fragment; a cancel mid-verify keeps the finished text, its structure score and a copyable result, and still reports the tokens it spent; a cancel inside the *re-check after a repair* drops the pre-repair verdict rather than leaving the panel claiming a score and an outcome that no longer describe what is on screen; and a depth change mid-run does not reshape a pipeline already in flight. Every one of those was broken at some point, and a fully green `--e2e` suite could not see any of them.
+`--vm` covers the half `--e2e` cannot reach. It drives the real `ImproverViewModel` — the same object the window binds to — and asserts the state-machine invariants that only exist there (sixteen checks on a Standard/Fast run; eighteen on Deep, which also checks that acceptance tests survive a failed refine). The load-bearing ones: a refine that dies restores the prompt it replaced instead of destroying it; a cancel mid-write ships no fragment; a cancel mid-verify keeps the finished text, its structure score and a copyable result, and still reports the tokens it spent; a cancel inside the *re-check after a repair* drops the pre-repair verdict rather than leaving the panel claiming a score and an outcome that no longer describe what is on screen; and a depth change mid-run does not reshape a pipeline already in flight. Every one of those was broken at some point, and a fully green `--e2e` suite could not see any of them.
 
-`--e2e` drives the same `PromptEngine` the app drives, so it is a real run, not a simulation: stage trace, call count, structure score, rubric score, tokens, and the finished prompt. `--price-in` / `--price-out` are dollars per million tokens and make it print the run's actual cost. They are the only source of that number — the provider's `/models` response carries model ids, not prices — so a run without them reports `cost_usd: null` rather than inventing a figure. With `--out`, the acceptance tests are written beside the prompt as `<name>.tests.md` — never appended to it, because a prompt with a test suite stapled on cannot be pasted into a system slot. Point it at the mock to check plumbing without spending tokens:
+`--e2e` drives the same `PromptEngine` the app drives, so it is a real run, not a simulation: stage trace, call count, structure score, rubric score, tokens, and the finished prompt. `--price-in` / `--price-out` are dollars per million tokens and make it print a cost from your rates; when they are absent, OrcaRouter's inline billed cost (requested with `X-OrcaRouter-Include-Cost`) is used instead, and anything without either source reports `cost_usd: null` rather than inventing a figure. With `--out`, the acceptance tests are written beside the prompt as `<name>.tests.md` — never appended to it, because a prompt with a test suite stapled on cannot be pasted into a system slot. Point it at the mock to check plumbing without spending tokens:
 
 ```sh
 python3 Tests/mock_llm.py 8765 &

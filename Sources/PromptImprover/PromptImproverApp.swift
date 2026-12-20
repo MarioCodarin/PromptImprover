@@ -69,7 +69,7 @@ struct PromptImproverApp: App {
                 FileHandle.standardError.write(Data("""
                 usage: PromptImprover --e2e <baseURL> [--key K] [--model M] [--format openai|anthropic] \
                 [--draft TEXT] [--target \"Agent task\"] [--rigor Fast|Standard|Deep] [--answer-questions] \
-                [--effort low|medium|high|none|minimal|xhigh] [--out FILE] [--price-in N] [--price-out N] \
+                [--effort low|medium|high|none|minimal|xhigh|max] [--out FILE] [--price-in N] [--price-out N] \
                 [--json]
 
                 """.utf8))
