@@ -372,6 +372,7 @@ private struct ProfileSettings: View {
                                     .foregroundStyle(.tertiary)
                             }
                             .menuStyle(.borderlessButton)
+                            .tint(Color.secondary)
                             .menuIndicator(.hidden)
                             .fixedSize()
                         }
@@ -568,6 +569,7 @@ private struct EndpointsSettings: View {
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
                     }
                     .menuStyle(.borderlessButton)
+                    .tint(Color.secondary)
                     .menuIndicator(.hidden)
                     .fixedSize()
                 }
@@ -605,6 +607,7 @@ private struct EndpointsSettings: View {
                         }
                     }
                 }
+                .padding(.top, 8)
 
                 if let e = store.endpoints.first(where: { $0.id == ui.editingID }) {
                     EndpointEditor(model: EditorModel(id: e.id),

@@ -142,6 +142,7 @@ private struct ModelPickerPopover: View {
                     }
                 }
                 .menuStyle(.borderlessButton)
+                .tint(Color.secondary)
                 .menuIndicator(.hidden)
                 .fixedSize()
             } else {

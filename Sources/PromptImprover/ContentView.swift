@@ -684,12 +684,11 @@ struct Keycap: View {
     let keys: String
     var body: some View {
         Text(keys)
-            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+            .font(.system(size: 11, weight: .medium, design: .rounded))
             .foregroundStyle(Color.white.opacity(0.52))
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 4)
             .frame(minWidth: 20, minHeight: 20)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.raised))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.hairline))
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.raised))
     }
 }
 

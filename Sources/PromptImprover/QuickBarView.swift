@@ -78,6 +78,7 @@ struct PromptBar: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 AppMenu()
+                    .padding(.top, 4)
 
                 TextField("Describe what you want to build or ask", text: $vm.draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -87,6 +88,7 @@ struct PromptBar: View {
                     .focused($focused)
                     .onSubmit(submit)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
 
                 SendButton(canSend: canSend) {
                     vm.isBusy ? vm.cancel() : send()
@@ -200,6 +202,7 @@ private struct AppMenu: View {
                 .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
+        .tint(Color.secondary)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Prompt Improver menu")
@@ -228,6 +231,7 @@ private struct TargetMenu: View {
             }
         }
         .menuStyle(.borderlessButton)
+        .tint(Color.secondary)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("What the prompt is for")
@@ -256,6 +260,7 @@ private struct OptionsMenu: View {
             }
         }
         .menuStyle(.borderlessButton)
+        .tint(Color.secondary)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("\(vm.rigor.rawValue): \(vm.rigor.blurb) · Questions \(vm.askQuestions ? "on" : "off")")
