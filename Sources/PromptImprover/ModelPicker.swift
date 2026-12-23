@@ -1,11 +1,10 @@
 import SwiftUI
 import PromptCore
 
-/// The model control on the bar. A popover instead of a menu: an OrcaRouter catalog has 150+
-/// chat models, and a flat menu cannot be searched or scanned by provider.
 struct ModelMenu: View {
     @EnvironmentObject var store: EndpointStore
     @EnvironmentObject var vm: ImproverViewModel
+    @EnvironmentObject var barUI: QuickBarUI
     @StateObject private var ui = ModelPickerUI()
 
     var body: some View {
@@ -18,6 +17,7 @@ struct ModelMenu: View {
             HStack(spacing: 6) {
                 Circle().fill(statusColor).frame(width: 6, height: 6)
                 Text(shortName(store.selected?.selectedModel) ?? "Choose model")
+                    .font(.ui)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -30,11 +30,10 @@ struct ModelMenu: View {
             ModelPickerPopover(ui: ui)
                 .environmentObject(store)
                 .environmentObject(vm)
+                .environmentObject(barUI)
         }
     }
 
-    /// The dot is a status light, so it has to have more than one state: no key and no model picked
-    /// are not the same as ready.
     private var statusColor: Color {
         guard let e = store.selected else { return .secondary }
         guard store.hasKey(e) else { return .warn }
@@ -49,12 +48,11 @@ struct ModelMenu: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Drop the provider prefix for the bar label; the full id is in the tooltip and the popover.
     private func shortName(_ m: String?) -> String? {
         guard let m else { return nil }
         if m == "orcarouter/auto" { return "Auto" }
         let base = m.split(separator: "/").last.map(String.init) ?? m
-        return base.count > 18 ? String(base.prefix(16)) + "…" : base
+        return base.count > 20 ? String(base.prefix(18)) + "…" : base
     }
 }
 
@@ -75,6 +73,7 @@ private struct ModelGroup: Identifiable {
 private struct ModelPickerPopover: View {
     @EnvironmentObject var store: EndpointStore
     @EnvironmentObject var vm: ImproverViewModel
+    @EnvironmentObject var barUI: QuickBarUI
     @ObservedObject var ui: ModelPickerUI
     @FocusState private var searchFocused: Bool
 
@@ -88,8 +87,6 @@ private struct ModelPickerPopover: View {
         return q.isEmpty ? models : models.filter { $0.lowercased().contains(q) }
     }
 
-    /// Group by the provider prefix (`anthropic/…`), preserving the order models were stored in.
-    /// Endpoints without prefixed ids get one unlabelled group.
     private var groups: [ModelGroup] {
         let models = filtered
         let prefixed = models.contains { $0.contains("/") }
@@ -110,15 +107,19 @@ private struct ModelPickerPopover: View {
             header
             search
             if let notice = ui.notice {
-                Label(notice, systemImage: "exclamationmark.circle")
-                    .font(.meta)
-                    .foregroundStyle(Color.bad)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Circle().fill(Color.bad).frame(width: 5, height: 5)
+                    Text(notice)
+                        .font(.meta)
+                        .foregroundStyle(Color.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             content
         }
         .padding(14)
         .frame(width: 340)
+        .background(Color.barSurface)
         .onAppear { searchFocused = true }
     }
 
@@ -153,8 +154,8 @@ private struct ModelPickerPopover: View {
             Spacer()
             Button { refresh() } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.ui)
-                    .frame(width: 22, height: 22)
+                    .font(.system(size: 12))
+                    .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -182,27 +183,36 @@ private struct ModelPickerPopover: View {
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
     }
 
     @ViewBuilder
     private var content: some View {
         if let e = viewing, !store.hasKey(e) {
-            Text("Add an API key to fetch models.")
-                .font(.meta).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 70, alignment: .center)
+            VStack(spacing: 10) {
+                Text("Add an API key to fetch models.")
+                    .font(.meta)
+                    .foregroundStyle(.secondary)
+                Button("Open API & Models settings") {
+                    ui.open = false
+                    barUI.openSettings()
+                }
+                .buttonStyle(QuietButtonStyle())
+            }
+            .frame(maxWidth: .infinity, minHeight: 84)
         } else if filtered.isEmpty {
             Text(viewing?.models.isEmpty == true
-                 ? "No models loaded. Use refresh to fetch the catalog."
-                 : "No model matches “\(ui.query)”.")
-                .font(.meta).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 70, alignment: .center)
+                 ? "No models loaded. Press refresh to fetch the catalog."
+                 : "No model matches \u{201C}\(ui.query)\u{201D}.")
+                .font(.meta)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 72, alignment: .center)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(groups) { group in
                         if let p = group.provider {
                             Text(providerName(p))
@@ -210,7 +220,7 @@ private struct ModelPickerPopover: View {
                                 .foregroundStyle(.tertiary)
                                 .padding(.horizontal, 8)
                                 .padding(.top, 8)
-                                .padding(.bottom, 3)
+                                .padding(.bottom, 2)
                         }
                         ForEach(group.models, id: \.self) { m in
                             modelRow(m, provider: group.provider)
@@ -234,6 +244,7 @@ private struct ModelPickerPopover: View {
             HStack(spacing: 8) {
                 Text(label)
                     .font(.ui)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
@@ -244,9 +255,11 @@ private struct ModelPickerPopover: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 26)
+            .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(selected ? Color.white.opacity(0.08) : Color.clear))
+                .fill(selected ? Color.raisedHover : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(selected ? Color.hairline : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

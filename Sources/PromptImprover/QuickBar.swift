@@ -96,7 +96,7 @@ final class QuickBarController: NSObject {
         let host = NSHostingController(rootView: root)
         host.sizingOptions = .preferredContentSize
 
-        let p = QuickBarPanel(contentRect: NSRect(x: 0, y: 0, width: 688, height: 104),
+        let p = QuickBarPanel(contentRect: NSRect(x: 0, y: 0, width: 708, height: 104),
                               styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                               backing: .buffered, defer: false)
         p.contentViewController = host
@@ -175,10 +175,16 @@ final class QuickBarController: NSObject {
         return !vm.isBusy && vm.phase != .answering
     }
 
-    /// Esc collapses the expanded result first, then hides the bar.
+    /// Esc collapses the expanded result first, then hides the bar. ⌘, opens Settings from the bar.
     private func installEscape() {
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.keyCode == 53, event.window === self.panel else { return event }
+            guard let self, event.window === self.panel else { return event }
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers == "," {
+                self.showSettings()
+                return nil
+            }
+            guard event.keyCode == 53 else { return event }
             // Mid-composition (Japanese, Chinese, Korean input), Esc cancels the composition.
             if (self.panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return event }
             if self.vm.expanded { self.vm.expanded = false } else { self.hide() }
@@ -198,7 +204,11 @@ final class QuickBarController: NSObject {
                 .environmentObject(vm))
             let w = NSWindow(contentViewController: host)
             w.title = "Prompt Improver Settings"
-            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            w.backgroundColor = NSColor(Color.canvas)
+            w.isMovableByWindowBackground = false
             // Same dark graphite appearance as the bar, so the two windows read as one app.
             w.appearance = NSAppearance(named: .darkAqua)
             w.isReleasedWhenClosed = false

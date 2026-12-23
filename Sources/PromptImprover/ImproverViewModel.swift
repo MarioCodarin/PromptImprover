@@ -165,9 +165,10 @@ final class ImproverViewModel: ObservableObject {
         let run = runID
         task = Task {
             do {
-                let d = try await pipeline.clarify()
+                let res = try await pipeline.clarifyWithStatus()
                 guard run == runID, !Task.isCancelled else { return }
-                calls += 1
+                if res.completed { calls += 1 }
+                let d = res.diagnosis
                 workedBefore = Date().timeIntervalSince(streamStarted)
                 diagnosis = d
                 analysis = render(d)

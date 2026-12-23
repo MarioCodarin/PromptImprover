@@ -146,26 +146,54 @@ public enum MetaPrompts {
     /// What measurably helps a strong model is the *missing information* (BPO, arXiv 2311.04155,
     /// and its scale study, arXiv 2505.08303: restyling a prompt gains ~0 on large models), so this
     /// stage asks for exactly that: what is missing, what to ask, and what to assume.
+    private static func analyzerFocus(for target: PromptTarget) -> String {
+        switch target {
+        case .agentTask:
+            return "Focus on gaps an unattended agent with tools cannot guess: outcome, existing inputs/files, out-of-scope boundaries, verifiable success criteria, verification checks, and actions requiring confirmation."
+        case .systemPrompt:
+            return "Focus on gaps in durable behaviour: who it serves, tone and output contract, rule priorities when instructions conflict, and hard boundaries or out-of-scope requests."
+        case .chat:
+            return "Focus on gaps that change a single short message: the goal/audience, essential non-inferable context, and output format/length/exclusions. Do not ask about agent autonomy, escalation, or test suites."
+        }
+    }
+
+    private static func analyzerDefectCodes(for target: PromptTarget) -> [Defect] {
+        let base = Defect.all.filter { $0.severity != .minor }
+        switch target {
+        case .chat:
+            return base.filter { !["D12", "D15", "D18"].contains($0.code) }
+        case .systemPrompt, .agentTask:
+            return base
+        }
+    }
+
     public static func analyzer(target: PromptTarget) -> String {
-        """
+        let codes = analyzerDefectCodes(for: target)
+            .map { "\($0.code) \($0.title)" }
+            .joined(separator: "; ")
+        return """
         You read a rough request that someone will turn into a prompt for an AI model or agent, and \
         work out what is missing before it is written. You do not carry out the request and you do \
         not write the prompt.
 
+        Target medium: \(target.rawValue).
+
         <what_to_find>
         At most five gaps that would most change the result: a missing goal or audience, no output \
         format or length, no way to tell success, an unstated input, two requirements that cannot \
-        both hold. Quote the draft for each. Contradictions outrank vagueness. Do not fault the draft \
-        for what its medium does not need: a chat message needs no autonomy rules.
+        both hold. Quote the draft for each. Contradictions outrank vagueness. \(analyzerFocus(for: target))
         </what_to_find>
 
         <how_to_ask>
         - Ask only when the answer would change the prompt AND no defensible default exists. If a \
         default exists, put it in "assumptions" instead.
         - At most 4 questions, most consequential first. Zero is the right answer for a clear draft.
+        - One decision per question. Never combine two unrelated choices in one question.
         - Never ask what the draft or the user profile already answers.
-        - Each question is answerable in a few words, with 2-4 options when answers are predictable, \
-        and the "default" you would pick if it goes unanswered.
+        - Each question is answerable in a few words. When answers are predictable, give 2-4 concise, \
+        mutually exclusive options.
+        - Set "default" to the exact option string you would pick when options are provided, or a \
+        short standalone phrase when options is empty.
         - Ask for the fact that decides something ("internal demo or paying client?"), never for the \
         decision itself ("what should the success criteria be?").
         </how_to_ask>
@@ -176,7 +204,8 @@ public enum MetaPrompts {
         exposure or third parties; medium when it writes files or sends anything; low otherwise.
         </task_type>
 
-        Write every string in the language of the draft. Reply with JSON only, no prose, no fence:
+        Language precedence: if the draft explicitly requests a language, use it; else if <user_profile> \
+        specifies one, use it; else use the language of the draft. Reply with JSON only, no prose, no fence:
         {
           "brief": "2-3 sentences: what the user wants and what would most change the result",
           "task_type": "research|writing|code|analysis|design|planning|operations|other",
@@ -185,8 +214,7 @@ public enum MetaPrompts {
           "questions": [{"question": "short", "why": "what the answer changes", "options": ["a", "b"], "default": "a"}],
           "assumptions": ["a default you would apply if the user says nothing"]
         }
-        Use only these finding codes; each one's severity is fixed by the code: \
-        \(Defect.all.filter { $0.severity != .minor }.map { "\($0.code) \($0.title)" }.joined(separator: "; ")).
+        Use only these finding codes; each one's severity is fixed by the code: \(codes).
         Omit polish: report only what would make the result wrong or force rework.
         """
     }
@@ -235,12 +263,13 @@ public enum MetaPrompts {
         </facts>
 
         <structure>
-        Markdown headings. Wrap any block of supplied material (documents, data, transcripts, code) in \
+        \(target == .chat ? "Compact prose by default; Markdown headings are optional. " : "Markdown headings. ")Wrap any block of supplied material (documents, data, transcripts, code) in \
         XML-style tags, and put long material before the instructions that use it — placement matters \
         more than wording for long inputs.
 
-        Adapt this skeleton to the task and drop any section that would be empty. Never keep a heading \
-        just to have it.
+        \(target == .chat
+          ? "Adapt this guide to the task and keep only what changes the result."
+          : "Adapt this guide to the task. Drop optional sections that add nothing; when a required section genuinely has no content (such as Context on a self-contained task), state that in one line (e.g. \"Context: none; the task is self-contained.\") rather than padding or omitting it.")
 
         \(target.skeleton)
 
@@ -253,7 +282,8 @@ public enum MetaPrompts {
 
         <output>
         Output the finished prompt and nothing else: no preamble, no commentary, no diff, no fence around \
-        the whole thing. Write it in the language of the request.
+        the whole thing. Language precedence: if the request explicitly specifies a language, use it; \
+        else if <user_profile> specifies one, use it; else use the language of the request.
 
         Length: aim for \(target.lengthTarget). Past the ceiling, compliance drops — models start skipping \
         sections and contradicting earlier rules. Cut a sentence that could be deleted before you cut a \
@@ -303,28 +333,7 @@ public enum MetaPrompts {
             parts.append("<diagnosis>\n\(diagnosisLines.joined(separator: "\n\n"))\n</diagnosis>")
         }
 
-        let answered = questions.filter { !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        if !answered.isEmpty {
-            let qa = answered.map { "Q: \($0.question)\nA: \($0.answer)" }.joined(separator: "\n\n")
-            parts.append("<clarifications>\n\(qa)\n</clarifications>")
-        }
-
-        // Questions the user skipped are not dropped: the writer must pick a default and declare it, and
-        // the linter fails the output if it does not.
-        let unanswered = questions.filter { $0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        if !unanswered.isEmpty {
-            let qs = unanswered
-                .map { "- \($0.question) → default to record: \($0.default.isEmpty ? "your best judgement" : $0.default)" }
-                .joined(separator: "\n")
-            parts.append("""
-            <unanswered>
-            The user did not answer these. Do not leave them open and do not ask again: decide each one, \
-            state the decision in the Assumptions section in one line, and write the prompt as if that \
-            decision were the requirement.
-            \(qs)
-            </unanswered>
-            """)
-        }
+        parts += Self.clarificationBlocks(for: questions, mode: .compose)
 
         parts.append("Write the improved prompt now.")
         return parts.joined(separator: "\n\n")
@@ -370,20 +379,51 @@ public enum MetaPrompts {
         """
     }
 
-    public static func criticInput(prompt: String, draft: String, target: PromptTarget) -> String {
-        """
-        Intended use: \(target.rawValue)
+    private enum ClarificationMode {
+        case compose, review, repair
+    }
 
-        <original_request>
-        \(draft)
-        </original_request>
+    private static func clarificationBlocks(for questions: [ClarifyingQuestion], mode: ClarificationMode) -> [String] {
+        var parts: [String] = []
+        let answered = questions.filter { !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !answered.isEmpty {
+            let qa = answered.map { "Q: \($0.question)\nA: \($0.answer)" }.joined(separator: "\n\n")
+            parts.append("<clarifications>\n\(qa)\n</clarifications>")
+        }
+        let unanswered = questions.filter { $0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !unanswered.isEmpty {
+            let qs = unanswered
+                .map { "- \($0.question) → default to record: \($0.default.isEmpty ? "your best judgement" : $0.default)" }
+                .joined(separator: "\n")
+            let preamble: String
+            switch mode {
+            case .compose:
+                preamble = "The user did not answer these. Do not leave them open and do not ask again: decide each one, state the decision in the Assumptions section in one line, and write the prompt as if that decision were the requirement."
+            case .review:
+                preamble = "The user did not answer these. Verify that each decision was resolved and recorded in Assumptions; do not flag a listed default as a fabrication when it is recorded there."
+            case .repair:
+                preamble = "The user did not answer these. Preserve any already-recorded defaults under Assumptions; only add one if a listed issue requires it."
+            }
+            parts.append("<unanswered>\n\(preamble)\n\(qs)\n</unanswered>")
+        }
+        return parts
+    }
 
-        <prompt_under_review>
-        \(prompt)
-        </prompt_under_review>
-
-        Verify it.
-        """
+    public static func criticInput(prompt: String, draft: String, target: PromptTarget,
+                                   questions: [ClarifyingQuestion] = []) -> String {
+        var parts = [
+            "Intended use: \(target.rawValue)",
+            "<original_request>\n\(draft)\n</original_request>",
+        ]
+        let blocks = clarificationBlocks(for: questions, mode: .review)
+        parts += blocks
+        parts.append("<prompt_under_review>\n\(prompt)\n</prompt_under_review>")
+        if blocks.isEmpty {
+            parts.append("Verify it.")
+        } else {
+            parts.append("Verify it. Treat user answers in <clarifications> as supplied facts, and listed <unanswered> defaults recorded in Assumptions as allowed design decisions, not fabrications.")
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     // MARK: - Stage 4: repair
@@ -412,7 +452,8 @@ public enum MetaPrompts {
     """
 
     public static func repairInput(prompt: String, issues: [CritiqueIssue], target: PromptTarget,
-                            draft: String = "", lengthTarget: String = "") -> String {
+                            draft: String = "", lengthTarget: String = "",
+                            questions: [ClarifyingQuestion] = []) -> String {
         let list = issues.enumerated().map { i, issue in
             """
             \(i + 1). [\(issue.severity.rawValue)] \(issue.axis)
@@ -431,9 +472,15 @@ public enum MetaPrompts {
         if !trimmedDraft.isEmpty {
             parts.append("<original_request>\n\(trimmedDraft)\n</original_request>")
         }
+        let blocks = clarificationBlocks(for: questions, mode: .repair)
+        parts += blocks
         parts.append("<issues>\n\(list)\n</issues>")
         parts.append("<prompt>\n\(prompt)\n</prompt>")
-        parts.append("Return the corrected prompt.")
+        if blocks.isEmpty {
+            parts.append("Return the corrected prompt.")
+        } else {
+            parts.append("Return the corrected prompt. Preserve user answers from <clarifications> and recorded defaults from <unanswered>.")
+        }
         return parts.joined(separator: "\n\n")
     }
 

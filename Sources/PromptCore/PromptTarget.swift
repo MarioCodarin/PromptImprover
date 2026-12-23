@@ -169,40 +169,41 @@ public enum PromptTarget: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Section skeleton the writer is told to adapt. Empty sections get dropped, not filled.
+    /// Section guide the writer adapts. Optional sections get dropped when empty; required
+    /// sections state an explicit one-line decline if genuinely empty.
     public var skeleton: String {
         switch self {
         case .agentTask:
             return """
-            ## Objective
-            ## Context
-            ## Inputs
-            ## Requirements
-            ## Constraints and non-goals
-            ## Approach
-            ## Output contract
-            ## Success criteria
-            ## Verification
-            ## Priorities when instructions conflict
-            ## Autonomy and escalation
-            ## Assumptions   (only when you had to choose something)
+            ## Objective                                (required)
+            ## Context                                  (required; one-line decline if none)
+            ## Inputs                                   (optional)
+            ## Requirements                             (required)
+            ## Constraints and non-goals                (optional)
+            ## Approach                                 (optional)
+            ## Output contract                          (required)
+            ## Success criteria                         (required)
+            ## Verification                             (optional)
+            ## Priorities when instructions conflict    (optional)
+            ## Autonomy and escalation                  (optional)
+            ## Assumptions                              (only when you had to choose something)
             """
         case .systemPrompt:
             return """
-            ## Purpose
-            ## How you work
-            ## Priorities when instructions conflict
-            ## Output contract
-            ## Boundaries
-            ## Assumptions   (only when you had to choose something)
+            ## Purpose                                  (required; opening role line also counts)
+            ## How you work                             (required)
+            ## Priorities when instructions conflict    (optional)
+            ## Output contract                          (required)
+            ## Boundaries                               (optional)
+            ## Assumptions                              (only when you had to choose something)
             """
         case .chat:
             return """
-            ## Objective
-            ## Context        (only facts the model cannot infer)
-            ## What to produce
-            ## Constraints
-            ## Done when
+            Compact prose — no headings required (skip them unless pasting long structured material):
+            - Goal and audience (opening sentence)
+            - Only non-inferable context (if any)
+            - Output format, length with a number, language, and one explicit exclusion
+            - What "done" means and how to handle missing facts
             """
         }
     }

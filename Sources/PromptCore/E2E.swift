@@ -155,11 +155,15 @@ public enum E2E {
             var questions: [ClarifyingQuestion] = []
             if c.rigor.verifies {
                 stamp("clarify")
-                let d: Diagnosis
-                if let fixed { d = try await pipeline.clarify(budget: fixed) } else { d = try await pipeline.clarify() }
-                calls += 1
+                let clarifyRes: (diagnosis: Diagnosis, completed: Bool)
+                if let fixed { clarifyRes = try await pipeline.clarifyWithStatus(budget: fixed) }
+                else { clarifyRes = try await pipeline.clarifyWithStatus() }
+                let d = clarifyRes.diagnosis
+                if clarifyRes.completed { calls += 1 }
                 diagnosis = d
-                log("clarify", "\(d.findings.count) findings, \(d.questions.count) questions, risk \(d.risk)")
+                log("clarify", clarifyRes.completed
+                    ? "\(d.findings.count) findings, \(d.questions.count) questions, risk \(d.risk)"
+                    : "timed out — degraded to empty diagnosis")
                 // The harness has no user: it skips every question (the worst case), or accepts
                 // every recorded default with `--answer-questions`.
                 questions = c.answerQuestions ? d.questions.map { q in

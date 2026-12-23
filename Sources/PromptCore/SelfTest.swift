@@ -1153,6 +1153,37 @@ public enum SelfTest {
         check("rigor: deep writes tests", Rigor.deep.writesTests)
         check("prompts: writer names the rubric axes", MetaPrompts.writer(target: .agentTask).contains("Success criteria"))
         check("prompts: analyzer carries the defect taxonomy", MetaPrompts.analyzer(target: .agentTask).contains("D02"))
+        check("prompts: chat analyzer omits agent-only defect codes",
+              !MetaPrompts.analyzer(target: .chat).contains("D15")
+                  && !MetaPrompts.analyzer(target: .chat).contains("D12")
+                  && !MetaPrompts.analyzer(target: .chat).contains("D18"))
+        check("prompts: system prompt analyzer keeps verification criteria codes",
+              MetaPrompts.analyzer(target: .systemPrompt).contains("D12")
+                  && MetaPrompts.analyzer(target: .systemPrompt).contains("D18"))
+        check("prompts: agent analyzer keeps verification and autonomy codes",
+              MetaPrompts.analyzer(target: .agentTask).contains("D15") && MetaPrompts.analyzer(target: .agentTask).contains("D12"))
+        check("prompts: chat skeleton is compact prose without markdown headings",
+              !PromptTarget.chat.skeleton.contains("## "))
+        let qaFixture = [
+            ClarifyingQuestion(question: "Audience?", why: "", options: ["Devs", "Clients"], answer: "Clients", default: "Devs"),
+            ClarifyingQuestion(question: "Length?", why: "", options: ["Short", "Long"], answer: "  \n", default: "Short"),
+            ClarifyingQuestion(question: "Tone?", why: "", options: [], default: ""),
+        ]
+        let criticWithQA = MetaPrompts.criticInput(prompt: "p", draft: "d", target: .agentTask, questions: qaFixture)
+        let repairWithQA = MetaPrompts.repairInput(prompt: "p", issues: [], target: .agentTask, draft: "d", questions: qaFixture)
+        check("prompts: criticInput carries clarifications and review-scoped unanswered defaults",
+              criticWithQA.contains("<clarifications>") && criticWithQA.contains("A: Clients")
+                  && !criticWithQA.contains("Q: Length?")
+                  && criticWithQA.contains("- Length? → default to record: Short")
+                  && criticWithQA.contains("- Tone? → default to record: your best judgement")
+                  && !criticWithQA.contains("write the prompt as if"))
+        check("prompts: repairInput carries clarifications and unanswered defaults",
+              repairWithQA.contains("<clarifications>") && repairWithQA.contains("A: Clients")
+                  && repairWithQA.contains("- Length? → default to record: Short")
+                  && repairWithQA.contains("Preserve any already-recorded defaults"))
+        let criticEmptyQA = MetaPrompts.criticInput(prompt: "p", draft: "d", target: .agentTask)
+        check("prompts: criticInput omits clarification tags when no questions exist",
+              !criticEmptyQA.contains("<clarifications>") && !criticEmptyQA.contains("<unanswered>"))
         check("prompts: critic carries the contradiction rule",
               MetaPrompts.critic(target: .agentTask).contains("contradiction"))
         check("prompts: repair forbids appending",

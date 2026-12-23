@@ -4,15 +4,11 @@ import PromptCore
 // Plain ObservableObjects instead of @State: the Command Line Tools SDK lacks the SwiftUI macro plugin.
 final class SettingsUI: ObservableObject { @Published var editingID: UUID? }
 
-/// Only editor-local UI state. The endpoint itself is edited directly in the store (no stale copy).
 final class EditorModel: ObservableObject {
     let id: UUID
     @Published var key = ""
     @Published var savedKey = ""
-    /// The origin (scheme + host + port) the current saved or drafted key was entered for.
     @Published var keyOrigin: String?
-    /// True when the endpoint already had a valid origin when the editor opened; a brand-new
-    /// endpoint may be typed URL-first or key-first without its draft being cleared mid-typing.
     @Published var originLocked = false
     @Published var reveal = false
     @Published var query = ""
@@ -21,23 +17,207 @@ final class EditorModel: ObservableObject {
     init(id: UUID) { self.id = id }
 }
 
+private enum SettingsSection: String, CaseIterable, Identifiable {
+    case endpoints = "endpoints"
+    case general = "general"
+    case profile = "profile"
+    case feedback = "feedback"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .endpoints: return "API & Models"
+        case .general: return "General"
+        case .profile: return "Profile"
+        case .feedback: return "Feedback"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .endpoints: return "key"
+        case .general: return "gearshape"
+        case .profile: return "person"
+        case .feedback: return "hand.thumbsup"
+        }
+    }
+}
+
 struct SettingsView: View {
-    // First run lands on Endpoints: that is where the API key goes. Remembered after that.
-    @AppStorage("settings.tab") private var tab = "endpoints"
+    @AppStorage("settings.tab") private var tab = SettingsSection.endpoints.rawValue
+    @EnvironmentObject var store: EndpointStore
+
+    private var activeSection: SettingsSection {
+        SettingsSection(rawValue: tab) ?? .endpoints
+    }
 
     var body: some View {
-        TabView(selection: $tab) {
-            GeneralSettings()
-                .tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            ProfileSettings()
-                .tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag("profile")
-            EndpointsSettings()
-                .tabItem { Label("Endpoints", systemImage: "key") }.tag("endpoints")
-            FeedbackSettings()
-                .tabItem { Label("Feedback", systemImage: "hand.thumbsup") }.tag("feedback")
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 204)
+                .background(Color.canvas)
+
+            Rectangle().fill(Color.hairline).frame(width: 1)
+
+            ZStack {
+                Color(red: 0.067, green: 0.067, blue: 0.075)
+                Group {
+                    switch activeSection {
+                    case .endpoints:
+                        EndpointsSettings()
+                    case .general:
+                        GeneralSettings(openAPI: { tab = SettingsSection.endpoints.rawValue })
+                    case .profile:
+                        ProfileSettings()
+                    case .feedback:
+                        FeedbackSettings()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(width: 780, height: 560)
+        .ignoresSafeArea(.container, edges: .top)
         .tint(.spark)
-        .frame(width: 700, height: 540)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Space for transparent macOS window buttons
+            Spacer().frame(height: 36)
+
+            HStack(spacing: 10) {
+                LogoMark(size: 28)
+                Text("Prompt Improver")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 20)
+
+            VStack(spacing: 2) {
+                ForEach(SettingsSection.allCases) { section in
+                    let selected = activeSection == section
+                    Button {
+                        tab = section.rawValue
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: section.icon)
+                                .font(.system(size: 13))
+                                .foregroundStyle(selected ? Color.spark : Color.secondary)
+                                .frame(width: 16)
+                            Text(section.title)
+                                .font(.system(size: 13, weight: selected ? .medium : .regular))
+                                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(selected ? Color.raised : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(selected ? Color.hairline : Color.clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+
+            Spacer()
+
+            Rectangle().fill(Color.hairline).frame(height: 1).padding(.horizontal, 12)
+
+            if let e = store.selected {
+                let keyed = store.hasKey(e)
+                Button {
+                    tab = SettingsSection.endpoints.rawValue
+                } label: {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(keyed ? Color.ok : Color.warn)
+                            .frame(width: 6, height: 6)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(e.name)
+                                .font(.meta.weight(.medium))
+                                .foregroundStyle(Color.primary.opacity(0.9))
+                                .lineLimit(1)
+                            Text(keyed ? "API key ready" : "No API key")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// MARK: - Shared Settings Components
+
+private struct PageHeader: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Color.primary)
+            Text(subtitle)
+                .font(.ui)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct CardTitle: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.secondary)
+    }
+}
+
+private struct SegmentPicker<T: Identifiable & Hashable>: View {
+    let options: [T]
+    @Binding var selection: T
+    let label: (T) -> String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { opt in
+                let active = opt == selection
+                Button {
+                    selection = opt
+                } label: {
+                    Text(label(opt))
+                        .font(.system(size: 12, weight: active ? .medium : .regular))
+                        .foregroundStyle(active ? Color.primary : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(active ? Color.raisedHover : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(active ? Color.hairlineStrong : Color.clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .animation(.feedback, value: selection)
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.canvas))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
     }
 }
 
@@ -46,58 +226,97 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     @StateObject private var login = LoginItem()
     @EnvironmentObject var vm: ImproverViewModel
+    @EnvironmentObject var store: EndpointStore
+    let openAPI: () -> Void
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 14) {
-                    LogoMark(size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Prompt Improver").font(.system(size: 16, weight: .semibold))
-                        Text("Lives in your menu bar. Click the icon to open it.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(title: "General", subtitle: "Startup, default depth, and active API key status.")
 
-            Section("Startup") {
-                Toggle("Open at login", isOn: Binding(get: { login.isEnabled || login.needsApproval },
-                                                      set: { login.set($0) }))
-                if login.needsApproval {
-                    HStack {
-                        Label("macOS needs your approval in Login Items.", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(.orange)
+                // Quick API key status & jump straight to key management
+                if let e = store.selected {
+                    let hasKey = store.hasKey(e)
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(hasKey ? Color.ok : Color.warn)
+                            .frame(width: 7, height: 7)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hasKey ? "API key configured for \(e.name)" : "No API key set for \(e.name)")
+                                .font(.heading)
+                            Text(hasKey
+                                 ? (e.selectedModel ?? "No model selected")
+                                 : "Add a key stored in the macOS Keychain to start improving prompts.")
+                                .font(.meta)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
-                        Button("Open Login Items") { login.openSystemSettings() }.controlSize(.small)
+                        Button(hasKey ? "Change key" : "Add key", action: openAPI)
+                            .buttonStyle(hasKey ? AnyButtonStyle(QuietButtonStyle()) : AnyButtonStyle(PrimaryButtonStyle()))
+                    }
+                    .settingsCard()
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    CardTitle(text: "Startup")
+                    Toggle(isOn: Binding(get: { login.isEnabled || login.needsApproval },
+                                         set: { login.set($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Open at login").font(.ui)
+                            Text("Keeps the menu bar icon ready without a Dock icon.")
+                                .font(.meta).foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+
+                    if login.needsApproval {
+                        HStack {
+                            Text("macOS needs your approval in Login Items.")
+                                .font(.meta).foregroundStyle(Color.warn)
+                            Spacer()
+                            Button("Open Login Items") { login.openSystemSettings() }
+                                .buttonStyle(QuietButtonStyle())
+                        }
+                    }
+                    if let err = login.lastError {
+                        Text(err).font(.meta).foregroundStyle(Color.bad)
                     }
                 }
-                if let err = login.lastError {
-                    Text(err).font(.caption).foregroundStyle(.red)
+                .settingsCard()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    CardTitle(text: "Default depth")
+                    SegmentPicker(options: Rigor.allCases, selection: $vm.rigor) { $0.rawValue }
+                    Text(vm.rigor.blurb)
+                        .font(.meta).foregroundStyle(.secondary)
+                    Text("The deterministic structural check always runs locally at no cost.")
+                        .font(.meta).foregroundStyle(.tertiary)
+                }
+                .settingsCard()
+
+                HStack {
+                    Spacer()
+                    Button("Quit Prompt Improver") { NSApp.terminate(nil) }
+                        .buttonStyle(DestructiveButtonStyle())
                 }
             }
-
-            Section("Quality") {
-                Picker("Depth", selection: $vm.rigor) {
-                    ForEach(Rigor.allCases) { r in Text(r.rawValue).tag(r) }
-                }
-                .pickerStyle(.segmented)
-                Text(vm.rigor.blurb)
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Deeper settings cost more model calls. The structural check always runs; it is local and free.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                Button("Quit Prompt Improver", role: .destructive) { NSApp.terminate(nil) }
-            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .padding(.top, 34)
         }
-        .formStyle(.grouped)
         .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             login.refresh()
         }
     }
+}
+
+private struct AnyButtonStyle: ButtonStyle {
+    private let builder: (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ style: S) {
+        self.builder = { AnyView(style.makeBody(configuration: $0)) }
+    }
+    func makeBody(configuration: Configuration) -> some View { builder(configuration) }
 }
 
 // MARK: - Profile
@@ -106,71 +325,120 @@ private struct ProfileSettings: View {
     @EnvironmentObject var profiles: ProfileStore
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(title: "Profile", subtitle: "Everything except your name is sent to your active endpoint so questions and prompts fit you.")
+
                 HStack(spacing: 14) {
-                    Avatar(initials: profiles.profile.initials, size: 52)
+                    Avatar(initials: profiles.profile.initials, size: 44)
                     VStack(alignment: .leading, spacing: 4) {
-                        TextField("", text: $profiles.profile.name, prompt: Text("Your name"))
+                        TextField("", text: $profiles.profile.name, prompt: Text("Your name (local only)"))
                             .textFieldStyle(.plain)
-                            .font(.system(size: 20, weight: .semibold))
-                        TextField("", text: $profiles.profile.role, prompt: Text("What you do, e.g. product designer, student, founder"))
+                            .font(.system(size: 15, weight: .medium))
+                        TextField("", text: $profiles.profile.role, prompt: Text("Role, e.g. designer, engineer, founder"))
                             .textFieldStyle(.plain)
+                            .font(.ui)
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.vertical, 4)
-            } footer: {
-                Text("Saved on this Mac. Everything except your name is sent to your active endpoint with each request, so prompts fit you and the app skips questions this profile already answers.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+                .settingsCard()
 
-            Section("Style") {
-                Picker("Expertise", selection: $profiles.profile.expertise) {
-                    ForEach(UserProfile.Expertise.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
-                Picker("Tone", selection: $profiles.profile.tone) {
-                    ForEach(UserProfile.Tone.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
-                Picker("Detail", selection: $profiles.profile.detail) {
-                    ForEach(UserProfile.Detail.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
-                Picker("Prompt language", selection: $profiles.profile.language) {
-                    ForEach(UserProfile.languages, id: \.self) { Text($0).tag($0) }
+                VStack(alignment: .leading, spacing: 14) {
+                    CardTitle(text: "Style preferences")
+                    labeledRow("Expertise") {
+                        SegmentPicker(options: UserProfile.Expertise.allCases, selection: $profiles.profile.expertise) { $0.rawValue }
+                    }
+                    labeledRow("Tone") {
+                        SegmentPicker(options: UserProfile.Tone.allCases, selection: $profiles.profile.tone) { $0.rawValue }
+                    }
+                    labeledRow("Detail") {
+                        SegmentPicker(options: UserProfile.Detail.allCases, selection: $profiles.profile.detail) { $0.rawValue }
+                    }
+                    Rectangle().fill(Color.hairline).frame(height: 1)
+                    HStack {
+                        Text("Prompt language").font(.ui).foregroundStyle(.secondary)
+                        Spacer()
+                        Picker("", selection: $profiles.profile.language) {
+                            ForEach(UserProfile.languages, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 170)
+                    }
+                    HStack {
+                        Text("Usual agent / app").font(.ui).foregroundStyle(.secondary)
+                        Spacer()
+                        HStack(spacing: 6) {
+                            TextField("", text: $profiles.profile.defaultAgent, prompt: Text("e.g. Claude Code"))
+                                .textFieldStyle(.plain)
+                                .font(.ui)
+                            Menu {
+                                ForEach(UserProfile.agents, id: \.self) { a in
+                                    Button(a) { profiles.profile.defaultAgent = a }
+                                }
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(width: 170, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
+                    }
                 }
-                HStack {
-                    TextField("Usual agent / app", text: $profiles.profile.defaultAgent, prompt: Text("e.g. Claude Code"))
-                    Menu {
-                        ForEach(UserProfile.agents, id: \.self) { a in Button(a) { profiles.profile.defaultAgent = a } }
-                    } label: { Image(systemName: "chevron.down") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                }
-            }
+                .settingsCard()
 
-            Section {
-                TextEditor(text: $profiles.profile.customInstructions)
-                    .font(.system(size: 13))
-                    .frame(minHeight: 70)
-                    .scrollContentBackground(.hidden)
-            } header: {
-                Text("Always include")
-            } footer: {
-                Text("Rules for every prompt, e.g. \"cite sources\", \"output in Markdown tables\", \"assume EU context\".")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Learn from my ratings", isOn: $profiles.profile.learnFromFeedback)
-                DisclosureGroup("What the model sees") {
-                    Text(profiles.contextBlock().map { "<user_profile>\n\($0)\n</user_profile>" } ?? "")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    CardTitle(text: "Always include")
+                    TextEditor(text: $profiles.profile.customInstructions)
+                        .font(.ui)
+                        .frame(minHeight: 72)
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
+                    Text("Rules applied to every prompt, e.g. \"cite primary sources\" or \"assume EU context\".")
+                        .font(.meta).foregroundStyle(.tertiary)
                 }
+                .settingsCard()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Learn from my ratings", isOn: $profiles.profile.learnFromFeedback)
+                        .toggleStyle(.switch)
+                        .font(.ui)
+                    DisclosureGroup("What the model sees") {
+                        Text(profiles.contextBlock().map { "<user_profile>\n\($0)\n</user_profile>" } ?? "")
+                            .font(.figure)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.canvas))
+                            .padding(.top, 6)
+                    }
+                    .font(.meta)
+                    .foregroundStyle(.secondary)
+                }
+                .settingsCard()
             }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .padding(.top, 34)
         }
-        .formStyle(.grouped)
+    }
+
+    private func labeledRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.ui)
+                .foregroundStyle(.secondary)
+                .frame(width: 72, alignment: .leading)
+            content()
+        }
     }
 }
 
@@ -179,13 +447,19 @@ struct Avatar: View {
     var size: CGFloat = 24
     var body: some View {
         Group {
-            if initials == "?" { Image(systemName: "person.fill") } else { Text(initials) }
+            if initials == "?" {
+                Image(systemName: "person")
+                    .font(.system(size: size * 0.42))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(initials)
+                    .font(.system(size: size * 0.36, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color.spark)
+            }
         }
-            .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Circle().fill(LinearGradient(colors: [Color(red: 0.92, green: 0.56, blue: 0.36), Color.spark],
-                                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .frame(width: size, height: size)
+        .background(Circle().fill(Color.raised))
+        .overlay(Circle().strokeBorder(Color.hairlineStrong))
     }
 }
 
@@ -195,133 +469,181 @@ private struct FeedbackSettings: View {
     @EnvironmentObject var profiles: ProfileStore
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 24) {
-                    Stat(value: "\(profiles.feedback.count)", label: "Ratings")
-                    Stat(value: profiles.satisfaction.map { "\(Int($0 * 100))%" } ?? "—", label: "Liked")
-                    Stat(value: "\(profiles.learnedPreferences.count)", label: "Learned")
-                    Spacer()
-                    LogoMark(size: 44)
-                }
-                .padding(.vertical, 6)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(title: "Feedback", subtitle: "Local tag counts only — prompt text is never stored.")
 
-            Section("Learned preferences") {
-                if profiles.learnedPreferences.isEmpty {
-                    Text("Rate a few prompts with the thumbs up or down buttons. When a tag shows up twice, it becomes a preference.")
-                        .font(.callout).foregroundStyle(.secondary)
-                } else {
-                    ForEach(profiles.learnedPreferences, id: \.self) { p in
-                        Label(p, systemImage: "sparkle").font(.callout)
+                HStack(spacing: 12) {
+                    statCard(value: "\(profiles.feedback.count)", label: "Ratings")
+                    statCard(value: profiles.satisfaction.map { "\(Int($0 * 100))%" } ?? "—", label: "Liked")
+                    statCard(value: "\(profiles.learnedPreferences.count)", label: "Learned")
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    CardTitle(text: "Learned preferences")
+                    if profiles.learnedPreferences.isEmpty {
+                        Text("Rate prompts with thumbs up or down. When a tag appears twice in your last 30 ratings, it becomes a preference.")
+                            .font(.ui)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(profiles.learnedPreferences, id: \.self) { p in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Circle().fill(Color.spark).frame(width: 5, height: 5).padding(.top, 2)
+                                Text(p).font(.ui)
+                            }
+                        }
                     }
                 }
-            }
+                .settingsCard()
 
-            Section("Recent") {
-                if profiles.feedback.isEmpty {
-                    Text("No ratings yet").foregroundStyle(.secondary)
-                }
-                ForEach(profiles.feedback.prefix(12)) { e in
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Image(systemName: e.positive ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
-                            .foregroundStyle(e.positive ? Color.green : Color.orange)
-                        Text(e.tags.isEmpty ? "No tags" : e.tags.joined(separator: " · ")).font(.callout)
+                        CardTitle(text: "Recent ratings")
                         Spacer()
-                        Text(e.date, format: .relative(presentation: .named))
-                            .font(.caption).foregroundStyle(.secondary)
+                        if !profiles.feedback.isEmpty {
+                            Button("Clear all") { profiles.clearFeedback() }
+                                .buttonStyle(DestructiveButtonStyle())
+                        }
+                    }
+                    if profiles.feedback.isEmpty {
+                        Text("No ratings yet").font(.ui).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(profiles.feedback.prefix(12).enumerated()), id: \.element.id) { idx, e in
+                            if idx > 0 { Rectangle().fill(Color.hairline).frame(height: 1) }
+                            HStack(spacing: 10) {
+                                Image(systemName: e.positive ? "hand.thumbsup" : "hand.thumbsdown")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(e.positive ? Color.ok : Color.warn)
+                                    .frame(width: 16)
+                                Text(e.tags.isEmpty ? "No tags" : e.tags.joined(separator: " · "))
+                                    .font(.ui)
+                                Spacer()
+                                Text(e.date, format: .relative(presentation: .named))
+                                    .font(.meta)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 2)
+                        }
                     }
                 }
-                if !profiles.feedback.isEmpty {
-                    Button("Clear all ratings", role: .destructive) { profiles.clearFeedback() }
-                }
+                .settingsCard()
             }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .padding(.top, 34)
         }
-        .formStyle(.grouped)
+    }
+
+    private func statCard(value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 24, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Color.primary)
+            Text(label)
+                .font(.meta)
+                .foregroundStyle(.secondary)
+        }
+        .settingsCard(padding: 16)
     }
 }
 
-private struct Stat: View {
-    let value: String, label: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}
-
-// MARK: - Endpoints
+// MARK: - API & Models (Endpoints)
 
 private struct EndpointsSettings: View {
     @EnvironmentObject var store: EndpointStore
     @StateObject private var ui = SettingsUI()
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 200)
-            Divider()
-            if let e = store.endpoints.first(where: { $0.id == ui.editingID }) {
-                EndpointEditor(model: EditorModel(id: e.id)).id(e.id)
-            } else {
-                Text("Select an endpoint").foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .onAppear { ui.editingID = ui.editingID ?? store.selectedID }
-    }
-
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            List(selection: $ui.editingID) {
-                ForEach(store.endpoints) { e in
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(store.hasKey(e) ? Color.green : Color.orange)
-                            .frame(width: 7, height: 7)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(e.name).font(.system(size: 13))
-                            Text(URL(string: e.baseURL)?.host ?? e.baseURL)
-                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top) {
+                    PageHeader(title: "API & Models",
+                               subtitle: "Manage API keys, providers, and models. Keys live only in your macOS Keychain.")
+                    Spacer()
+                    Menu {
+                        ForEach(Endpoint.presets, id: \.name) { p in
+                            Button(p.name) { ui.editingID = store.add(p).id }
                         }
-                        Spacer()
-                        if e.id == store.selectedID {
-                            Image(systemName: "checkmark").font(.caption).foregroundStyle(.secondary)
+                        Divider()
+                        Button("Custom…") {
+                            ui.editingID = store.add(Endpoint(name: "Custom", baseURL: "https://")).id
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                            Text("Add provider").font(.ui)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
+
+                // Compact endpoint selector row
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(store.endpoints) { e in
+                            let editing = e.id == ui.editingID
+                            let active = e.id == store.selectedID
+                            let keyed = store.hasKey(e)
+                            Button {
+                                ui.editingID = e.id
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(keyed ? Color.ok : Color.warn)
+                                        .frame(width: 6, height: 6)
+                                    Text(e.name)
+                                        .font(.system(size: 12, weight: editing ? .medium : .regular))
+                                        .foregroundStyle(editing ? Color.primary : Color.secondary)
+                                    if active {
+                                        Text("active")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(height: 30)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(editing ? Color.raisedHover : Color.barSurface))
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(editing ? Color.hairlineStrong : Color.hairline))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(e.name)\(active ? ", active" : "")")
+                            .accessibilityValue(keyed ? "API key saved" : "No API key")
                         }
                     }
-                    .tag(Optional(e.id))
+                }
+
+                if let e = store.endpoints.first(where: { $0.id == ui.editingID }) {
+                    EndpointEditor(model: EditorModel(id: e.id),
+                                   onRemove: {
+                                       store.remove(e)
+                                       ui.editingID = store.selectedID ?? store.endpoints.first?.id
+                                   })
+                        .id(e.id)
                 }
             }
-            .listStyle(.sidebar)
-
-            HStack(spacing: 2) {
-                Menu {
-                    ForEach(Endpoint.presets, id: \.name) { p in
-                        Button(p.name) { ui.editingID = store.add(p).id }
-                    }
-                    Divider()
-                    Button("Custom…") { ui.editingID = store.add(Endpoint(name: "Custom", baseURL: "https://")).id }
-                } label: { Image(systemName: "plus").frame(width: 22, height: 22) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-
-                Button {
-                    if let e = store.endpoints.first(where: { $0.id == ui.editingID }) { store.remove(e) }
-                    ui.editingID = store.endpoints.first?.id
-                } label: { Image(systemName: "minus").frame(width: 22, height: 22) }
-                .buttonStyle(.borderless)
-                Spacer()
-            }
-            .padding(6)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .padding(.top, 34)
         }
+        .onAppear { ui.editingID = ui.editingID ?? store.selectedID ?? store.endpoints.first?.id }
     }
 }
 
 private struct EndpointEditor: View {
     @EnvironmentObject var store: EndpointStore
     @StateObject var model: EditorModel
+    let onRemove: () -> Void
 
-    /// Reasoning effort values the unified OpenAI/OrcaRouter syntax understands. A legacy custom
-    /// value already saved on an endpoint is kept and shown too.
     private static let efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
     private static func effortLabel(_ value: String) -> String {
@@ -343,16 +665,12 @@ private struct EndpointEditor: View {
         model.key.trimmingCharacters(in: .whitespacesAndNewlines) != model.savedKey
     }
 
-    /// Binding straight into the store, so edits are saved immediately and never overwrite newer data.
     private func field<T>(_ kp: WritableKeyPath<Endpoint, T>, fallback: T) -> Binding<T> {
         Binding(
             get: { current?[keyPath: kp] ?? fallback },
             set: { v in guard var e = current else { return }; e[keyPath: kp] = v; store.update(e) })
     }
 
-    /// Changing the origin (scheme, host or port) drops the stored/drafted key and catalog, so a
-    /// key is never sent to a host it wasn't entered for. Origin comparison trims surrounding
-    /// whitespace, so a pasted `" https://other/v1"` cannot slip past it.
     private var baseURL: Binding<String> {
         Binding(
             get: { current?.baseURL ?? "" },
@@ -360,14 +678,10 @@ private struct EndpointEditor: View {
                 guard var e = current else { return }
                 e.baseURL = v
                 guard let newOrigin = e.origin else {
-                    // Still an incomplete URL: save the text but keep keys/models tied to the
-                    // last valid origin until a real host appears.
                     store.update(e)
                     model.status = nil
                     return
                 }
-                // A brand-new endpoint has no baseline host yet: let the URL be typed without
-                // clearing a key drafted before it. Once saved, changes are guarded below.
                 if !model.originLocked, !store.hasKey(e) {
                     model.keyOrigin = newOrigin
                     store.update(e)
@@ -379,7 +693,6 @@ private struct EndpointEditor: View {
                     model.status = nil
                     return
                 }
-                // A different scheme, host or port: models and the key belong to the old origin.
                 e.models = []
                 e.selectedModel = nil
                 store.update(e)
@@ -390,7 +703,10 @@ private struct EndpointEditor: View {
                 if hadStored || hadDirty {
                     model.key = ""
                     model.savedKey = ""
-                    model.status = (false, "Host changed, so the key was removed. Enter the key for the new host.")
+                    let msg = hadStored
+                        ? "Host changed, so the stored key was removed. Enter a key for the new host."
+                        : "Host changed, so the unsaved key was cleared. Enter a key for the new host."
+                    model.status = (false, msg)
                 }
                 model.keyOrigin = newOrigin
             })
@@ -407,7 +723,6 @@ private struct EndpointEditor: View {
             })
     }
 
-    /// Typing a replacement key clears an old test error so it cannot sit above "Unsaved changes".
     private var keyField: Binding<String> {
         Binding(
             get: { model.key },
@@ -418,13 +733,25 @@ private struct EndpointEditor: View {
     }
 
     var body: some View {
-        if let e = current { form(e) }
+        if let e = current { editorContent(e) }
     }
 
-    private func form(_ e: Endpoint) -> some View {
-        Form {
-            Section {
-                HStack(spacing: 6) {
+    private func editorContent(_ e: Endpoint) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // 1. API Key card (most prominent)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    CardTitle(text: "API key")
+                    Spacer()
+                    statusBadge(e)
+                    if let url = e.consoleURL {
+                        Link("Get a key", destination: url)
+                            .font(.meta)
+                            .foregroundStyle(Color.spark)
+                    }
+                }
+
+                HStack(spacing: 8) {
                     Group {
                         if model.reveal {
                             TextField("API key", text: keyField, prompt: Text(e.keyPlaceholder))
@@ -432,135 +759,214 @@ private struct EndpointEditor: View {
                             SecureField("API key", text: keyField, prompt: Text(e.keyPlaceholder))
                         }
                     }
-                    .font(.system(.body, design: .monospaced))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12, design: .monospaced))
                     .disabled(model.loading)
                     .onSubmit { Task { await test() } }
 
                     Button { model.reveal.toggle() } label: {
                         Image(systemName: model.reveal ? "eye.slash" : "eye")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .disabled(model.loading)
-                    .help(model.reveal ? "Hide" : "Show")
-
-                    if keyIsDirty {
-                        Button("Save") { saveKey() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(model.loading)
-                            .help("Save this key to the macOS Keychain")
-                    }
+                    .help(model.reveal ? "Hide key" : "Show key")
+                    .accessibilityLabel(model.reveal ? "Hide API key" : "Show API key")
                 }
+                .padding(.leading, 12)
+                .padding(.trailing, 6)
+                .frame(height: 36)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
 
                 HStack(spacing: 8) {
                     if let s = model.status {
-                        Label(s.text, systemImage: s.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(s.ok ? Color.green : Color.red)
-                            .textSelection(.enabled)
-                            .lineLimit(3)
-                            .help(s.text)
-                    } else if keyIsDirty {
-                        Label("Unsaved changes", systemImage: "pencil")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else if store.hasKey(e) {
-                        Label("Stored in your macOS Keychain", systemImage: "lock.fill")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Label("No key saved yet", systemImage: "lock.open")
-                            .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Circle().fill(s.ok ? Color.ok : Color.bad).frame(width: 5, height: 5)
+                            Text(s.text)
+                                .font(.meta)
+                                .foregroundStyle(s.ok ? Color.ok : Color.bad)
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                        }
+                    } else if e.isOrcaRouter {
+                        let parsed = URL(string: e.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))
+                        let scheme = parsed?.scheme?.lowercased()
+                        let host = parsed?.host
+                        let transportNote = scheme == "https"
+                            ? "Sent only to \(host ?? "this endpoint") over HTTPS."
+                            : "Warning: use https:// before sending your key."
+                        Text(transportNote)
+                            .font(.meta)
+                            .foregroundStyle(scheme == "https" ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.warn))
                     }
                     Spacer()
-                    if let url = e.consoleURL {
-                        Link("Get a key", destination: url).font(.caption)
-                    }
                     if store.hasKey(e) {
-                        Button("Remove", role: .destructive) { removeKey() }
-                            .buttonStyle(.borderless)
-                            .controlSize(.small)
+                        Button("Remove key") { removeKey() }
+                            .buttonStyle(DestructiveButtonStyle())
                             .disabled(model.loading)
-                            .help("Remove the stored key from the macOS Keychain")
+                    }
+                    if keyIsDirty {
+                        Button("Save key") { saveKey() }
+                            .buttonStyle(QuietButtonStyle())
+                            .disabled(model.loading)
                     }
                     Button(model.loading ? "Testing…" : "Test & fetch models") { Task { await test() } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(model.loading)
                 }
-            } header: {
-                Text("API key")
-            } footer: {
-                if e.isOrcaRouter {
-                    let host = URL(string: e.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host
-                    Text("OrcaRouter keys start with sk-orca-. Saved only when you press Save or Test & fetch models, stored in your macOS Keychain, never in preferences, and sent only to \(host ?? "this endpoint").")
-                        .font(.caption).foregroundStyle(.secondary)
+            }
+            .settingsCard()
+
+            // 2. Connection card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    CardTitle(text: "Connection")
+                    Spacer()
+                    if store.selectedID != e.id {
+                        Button("Set active") { store.selectedID = e.id }
+                            .buttonStyle(QuietButtonStyle())
+                    }
+                }
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Name").font(.meta).foregroundStyle(.tertiary)
+                        TextField("Provider name", text: field(\.name, fallback: ""))
+                            .textFieldStyle(.plain)
+                            .font(.ui)
+                            .disabled(model.loading)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
+                    }
+                    .frame(width: 170)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Base URL").font(.meta).foregroundStyle(.tertiary)
+                        TextField("https://api.example.com/v1", text: baseURL)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12, design: .monospaced))
+                            .disabled(model.loading)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
+                    }
+                }
+                HStack(spacing: 12) {
+                    Text("Wire format").font(.meta).foregroundStyle(.tertiary).frame(width: 72, alignment: .leading)
+                    SegmentPicker(options: APIFormat.allCases, selection: format) { $0.rawValue }
+                        .disabled(model.loading)
+                        .frame(width: 200)
+                    Spacer()
+                    if store.endpoints.count > 1 {
+                        Button("Delete provider", action: onRemove)
+                            .buttonStyle(DestructiveButtonStyle())
+                    }
                 }
             }
+            .settingsCard()
 
-            Section("Connection") {
-                TextField("Name", text: field(\.name, fallback: ""))
-                    .disabled(model.loading)
-                TextField("Base URL", text: baseURL)
-                    .font(.system(.body, design: .monospaced))
-                    .disabled(model.loading)
-                Picker("Format", selection: format) {
-                    ForEach(APIFormat.allCases) { Text($0.rawValue).tag($0) }
+            // 3. Model & reasoning card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    CardTitle(text: "Model")
+                    Spacer()
+                    if let selected = e.selectedModel {
+                        Text(selected)
+                            .font(.figure)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .disabled(model.loading)
-            }
 
-            Section("Model") {
                 if e.models.isEmpty {
-                    Text("Test the key to load the model catalog.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Test your API key to load available models.")
+                        .font(.meta).foregroundStyle(.secondary)
                 } else {
                     if e.models.count > 8 {
                         HStack(spacing: 6) {
-                            Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
+                            Image(systemName: "magnifyingglass").font(.meta).foregroundStyle(.tertiary)
                             TextField("Search \(e.models.count) models", text: $model.query)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 12))
+                                .font(.ui)
                             if !model.query.isEmpty {
                                 Button { model.query = "" } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.secondary)
-                                        .frame(width: 20, height: 20).contentShape(Rectangle())
+                                    Image(systemName: "xmark.circle.fill").font(.meta).foregroundStyle(.tertiary)
                                 }
                                 .buttonStyle(.plain)
                                 .help("Clear search")
+                                .accessibilityLabel("Clear search")
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.06)))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     }
                     modelList(e)
                 }
-                Picker("Reasoning effort", selection: field(\.reasoningEffort, fallback: nil)) {
-                    Text("Model default").tag(String?.none)
-                    ForEach(Self.efforts, id: \.self) { Text(Self.effortLabel($0)).tag(Optional($0)) }
-                    if let r = e.reasoningEffort, !Self.efforts.contains(r) {
-                        Text(Self.effortLabel(r)).tag(Optional(r))
-                    }
-                }
-                .disabled(e.format == .anthropic)
-                Text("Clarify, review and tests lower medium or higher to low; the write keeps your setting.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
 
-            Section {
-                Button(store.selectedID == e.id ? "Active endpoint" : "Use this endpoint") {
-                    store.selectedID = e.id
+                Rectangle().fill(Color.hairline).frame(height: 1)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reasoning effort").font(.ui)
+                        Text("JSON stages lower medium or higher to low; the write keeps your setting.")
+                            .font(.meta).foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    Picker("", selection: field(\.reasoningEffort, fallback: nil)) {
+                        Text("Model default").tag(String?.none)
+                        ForEach(Self.efforts, id: \.self) { Text(Self.effortLabel($0)).tag(Optional($0)) }
+                        if let r = e.reasoningEffort, !Self.efforts.contains(r) {
+                            Text(Self.effortLabel(r)).tag(Optional(r))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
+                    .disabled(e.format == .anthropic)
                 }
-                .disabled(store.selectedID == e.id)
+            }
+            .settingsCard()
+        }
+        .onAppear { syncFromKeychain(e, force: true) }
+        .onChange(of: store.keyed.contains(e.id)) {
+            if let fresh = current { syncFromKeychain(fresh, force: false) }
+        }
+    }
+
+    private func syncFromKeychain(_ e: Endpoint, force: Bool) {
+        let saved = store.apiKey(for: e) ?? ""
+        if force || !keyIsDirty {
+            model.key = saved
+        }
+        model.savedKey = saved
+        if let origin = e.origin {
+            if !model.originLocked || force {
+                model.keyOrigin = origin
+                model.originLocked = true
             }
         }
-        .formStyle(.grouped)
-        .onAppear {
-            let saved = store.apiKey(for: e) ?? ""
-            model.key = saved
-            model.savedKey = saved
-            model.keyOrigin = e.origin
-            model.originLocked = e.origin != nil
+    }
+
+    @ViewBuilder
+    private func statusBadge(_ e: Endpoint) -> some View {
+        if keyIsDirty {
+            Text("Unsaved").font(.meta).foregroundStyle(Color.warn)
+        } else if store.hasKey(e) {
+            HStack(spacing: 4) {
+                Image(systemName: "lock.fill").font(.system(size: 10))
+                Text("In Keychain").font(.meta)
+            }
+            .foregroundStyle(Color.ok)
+        } else {
+            Text("No key").font(.meta).foregroundStyle(.tertiary)
         }
     }
 
@@ -569,29 +975,31 @@ private struct EndpointEditor: View {
         let query = model.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matches = query.isEmpty ? e.models : e.models.filter { $0.lowercased().contains(query) }
         if matches.isEmpty {
-            Text(query.isEmpty ? "No models loaded." : "No model matches “\(model.query)”.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("No model matches \u{201C}\(model.query)\u{201D}.")
+                .font(.meta).foregroundStyle(.secondary)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(matches, id: \.self) { m in
+                        let selected = e.selectedModel == m
                         Button { setModel(m, on: e) } label: {
                             HStack(spacing: 6) {
                                 Text(m)
-                                    .font(.system(size: 12))
+                                    .font(.ui)
+                                    .foregroundStyle(selected ? Color.primary : Color.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer(minLength: 6)
-                                if e.selectedModel == m {
+                                if selected {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(Color.spark)
                                 }
                             }
                             .padding(.horizontal, 8)
-                            .frame(height: 24)
-                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(e.selectedModel == m ? Color.white.opacity(0.08) : Color.clear))
+                            .frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(selected ? Color.raisedHover : Color.clear))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -599,7 +1007,7 @@ private struct EndpointEditor: View {
                     }
                 }
             }
-            .frame(height: min(CGFloat(matches.count) * 25 + 4, 165))
+            .frame(height: min(CGFloat(matches.count) * 28 + 4, 150))
         }
     }
 
@@ -625,7 +1033,7 @@ private struct EndpointEditor: View {
         model.savedKey = trimmed
         model.keyOrigin = e.origin
         model.originLocked = true
-        model.status = nil
+        model.status = trimmed.isEmpty ? (true, "Key removed from Keychain.") : (true, "Saved to macOS Keychain.")
         return true
     }
 
@@ -636,21 +1044,23 @@ private struct EndpointEditor: View {
         model.savedKey = ""
         model.keyOrigin = e.origin
         if e.origin != nil { model.originLocked = true }
-        model.status = nil
+        model.status = (true, "Key removed from Keychain.")
     }
 
     private func test() async {
         guard !model.loading, let e = current else { return }
         let candidate = model.key.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A drafted key is tested before it is saved, so a typo never overwrites a working key.
         if keyIsDirty {
             guard !candidate.isEmpty else { model.status = (false, "Enter an API key first."); return }
             model.loading = true; defer { model.loading = false }
             do {
                 let updated = try await store.connect(e, apiKey: candidate)
+                model.key = candidate
                 model.savedKey = candidate
-                model.keyOrigin = e.origin
-                model.originLocked = true
+                if let origin = e.origin {
+                    model.keyOrigin = origin
+                    model.originLocked = true
+                }
                 model.status = (true, "Connected · \(updated.models.count) models")
             } catch {
                 model.status = (false, error.localizedDescription)

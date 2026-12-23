@@ -9,22 +9,51 @@ struct QuestionsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("\(vm.questions.count) question\(vm.questions.count == 1 ? "" : "s")")
+                        .font(.heading)
+                    Spacer()
+                    Text("Unanswered become assumptions")
+                        .font(.meta)
+                        .foregroundStyle(.tertiary)
+                }
+                if let brief = vm.diagnosis?.brief.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !brief.isEmpty {
+                    Text(brief)
+                        .font(.meta)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Rectangle().fill(Color.hairline).frame(height: 1)
+
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 20) {
                     ForEach(Array(vm.questions.enumerated()), id: \.element.id) { i, q in
                         QuestionRow(number: i + 1, question: binding(q.id))
                     }
                 }
+                .padding(.vertical, 2)
             }
-            .frame(maxHeight: max(260, ui.maxHeight * 0.55))
+            .frame(maxHeight: max(240, ui.maxHeight * 0.52))
+
+            Rectangle().fill(Color.hairline).frame(height: 1)
 
             HStack(spacing: 8) {
                 Button("Skip") { vm.skipQuestions() }
-                    .buttonStyle(.plain).font(.ui).foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .font(.ui)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
                 Spacer()
-                Text("new line").font(.meta).foregroundStyle(.tertiary)
-                Keycap(keys: "⌥↩")
-                Spacer().frame(width: 8)
+                HStack(spacing: 4) {
+                    Text("newline").font(.meta).foregroundStyle(.tertiary)
+                    Keycap(keys: "⌥↩")
+                }
+                .padding(.trailing, 4)
                 Keycap(keys: "⌘↩")
                 Button("Write prompt") { vm.generate() }
                     .buttonStyle(PrimaryButtonStyle())
@@ -32,7 +61,7 @@ struct QuestionsCard: View {
             }
         }
         .card(padding: 16)
-        .transition(.opacity.combined(with: .offset(y: 8)))
+        .transition(.opacity.combined(with: .offset(y: 6)))
     }
 
     private func binding(_ id: UUID) -> Binding<ClarifyingQuestion> {
@@ -49,73 +78,132 @@ private struct QuestionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(number)").font(.figure).foregroundStyle(.tertiary)
-                    .frame(width: 16, alignment: .leading)
-                Text(question.question).font(.heading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // Why the question is being asked. Without it, an interruption reads as noise.
-            if !question.why.isEmpty {
-                Text(question.why)
-                    .font(.meta)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 20)
-            }
-            if !question.options.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(question.options, id: \.self) { opt in
-                        Chip(title: opt, selected: question.answer == opt) {
-                            question.answer = question.answer == opt ? "" : opt
-                        }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(number)")
+                    .font(.figure.weight(.medium))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 14, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(question.question)
+                        .font(.heading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !question.why.isEmpty {
+                        Text(question.why)
+                            .font(.meta)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            // Multi-line: a real answer is a sentence or three, not a word. It grows to eight lines
-            // and then scrolls; ⌥↩ inserts a line break.
-            TextField(question.options.isEmpty ? "Your answer" : "Or your own answer",
-                      text: $question.answer, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.heading.weight(.regular))
-                .lineLimit(3...8)
-                .padding(10)
-                .padding(.horizontal, 2)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08)))
 
-            // Say what skipping means. The writer records this as an assumption, and the structural
-            // check fails the prompt if the assumption is never written down.
-            if !question.default.isEmpty {
-                Text("If you skip: \(question.default)")
-                    .font(.meta)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                if !question.options.isEmpty {
+                    FlowLayout(spacing: 6) {
+                        ForEach(Array(question.options.enumerated()), id: \.offset) { _, opt in
+                            let isDefault = !question.default.isEmpty &&
+                                opt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ==
+                                question.default.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            Chip(title: opt, selected: question.answer == opt, isDefault: isDefault) {
+                                question.answer = question.answer == opt ? "" : opt
+                            }
+                        }
+                    }
+                }
+
+                // Multi-line: a real answer is a sentence or three; ⌥↩ inserts a line break.
+                TextField(question.options.isEmpty ? "Your answer" : "Or write your own answer",
+                          text: $question.answer, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.ui)
+                    .lineLimit(2...6)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
+
+                if !question.default.isEmpty {
+                    Text("Default if skipped: \(question.default)")
+                        .font(.meta)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .padding(.leading, 22)
         }
     }
 }
 
+/// Sharp selectable option tile (nested 8pt radius) used for clarifying options and feedback tags.
 struct Chip: View {
     let title: String
     let selected: Bool
+    var isDefault: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.ui)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .foregroundStyle(selected ? Color.spark : Color.primary)
-                .background(Capsule().fill(selected ? Color.spark.opacity(0.14) : Color.white.opacity(0.06)))
-                .overlay(Capsule().strokeBorder(selected ? Color.spark.opacity(0.6) : Color.clear))
-                .contentShape(Capsule())
+            HStack(spacing: 6) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.spark)
+                }
+                Text(title)
+                    .font(.ui)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                if isDefault && !selected {
+                    Text("default")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? Color.spark.opacity(0.14) : Color.raised))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(selected ? Color.spark.opacity(0.55) : Color.hairline))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        .help(title)
         .animation(.feedback, value: selected)
+    }
+}
+
+// MARK: - Inline stage progress
+
+/// Quiet 2px indeterminate hairline sweep along the top edge of an active card.
+struct StageProgressBar: View {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if active {
+            if reduceMotion {
+                Rectangle()
+                    .fill(Color.spark.opacity(0.6))
+                    .frame(height: 2)
+                    .allowsHitTesting(false)
+            } else {
+                GeometryReader { geo in
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+                        let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+                        let w = geo.size.width * 0.28
+                        let x = -w + (geo.size.width + w) * t
+                        Rectangle()
+                            .fill(Color.spark.opacity(0.85))
+                            .frame(width: w, height: 2)
+                            .offset(x: x)
+                    }
+                }
+                .frame(height: 2)
+                .clipped()
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
     }
 }
 
@@ -128,16 +216,23 @@ struct ResultPreview: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if vm.output.isEmpty {
-                    Text("Writing the prompt")
-                        .font(.ui).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Color.spark)
+                            .frame(width: 6, height: 6)
+                        Text(vm.phase.label.isEmpty ? "Writing the prompt" : vm.phase.label)
+                            .font(.ui)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 } else {
                     Text(vm.output)
-                        .font(.figure)
-                        .lineSpacing(4)
-                        .lineLimit(9)
+                        .font(.system(size: 12, design: .monospaced))
+                        .lineSpacing(5)
+                        .foregroundStyle(Color.primary.opacity(0.9))
+                        .lineLimit(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .mask(LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0.62), .init(color: .clear, location: 1)],
                                              startPoint: .top, endPoint: .bottom))
                 }
             }
@@ -145,11 +240,20 @@ struct ResultPreview: View {
             .contentShape(Rectangle())
             .onTapGesture { if !vm.output.isEmpty { vm.expanded = true } }
 
-            Divider().opacity(0.5)
+            Rectangle().fill(Color.hairline).frame(height: 1)
 
             HStack(spacing: 8) {
                 if vm.isBusy {
-                    Text("\(wordCount) words").font(.figure).foregroundStyle(.tertiary)
+                    HStack(spacing: 6) {
+                        Text(vm.phase.label)
+                            .font(.meta)
+                            .foregroundStyle(.secondary)
+                        if wordCount > 0 {
+                            Text("· \(wordCount) words")
+                                .font(.figure)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
                 } else {
                     Thumbs()
                 }
@@ -162,8 +266,10 @@ struct ResultPreview: View {
                     .disabled(vm.output.isEmpty)
                 CopyButton()
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
         }
+        .overlay(alignment: .top) { StageProgressBar(active: vm.isBusy) }
         .card()
     }
 
@@ -180,72 +286,112 @@ struct ExpandedResult: View {
             HStack(spacing: 8) {
                 Button { vm.expanded = false } label: {
                     Image(systemName: "arrow.down.right.and.arrow.up.left")
-                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                        .font(.system(size: 12))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
                 .help("Collapse")
+                .accessibilityLabel("Collapse")
                 Keycap(keys: "esc")
 
-                Text("Prompt").font(.heading).padding(.leading, 4)
+                Text("Prompt")
+                    .font(.heading)
+                    .padding(.leading, 4)
+
                 if vm.isBusy {
-                    Button { vm.cancel() } label: { Image(systemName: "stop.circle") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Stop")
+                    Text(vm.phase.label)
+                        .font(.meta)
+                        .foregroundStyle(.secondary)
+                    Button { vm.cancel() } label: {
+                        Image(systemName: "stop.circle")
+                            .font(.system(size: 13))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Stop")
+                    .accessibilityLabel("Stop")
                 }
+
                 Spacer()
-                Text("\(vm.output.split(whereSeparator: \.isWhitespace).count) words · ~\(vm.output.count / 4) tokens")
-                    .font(.figure).foregroundStyle(.tertiary)
+
+                Text("\(wordCount) words · ~\(vm.output.count / 4) tokens")
+                    .font(.figure)
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
                 SaveButton()
                 CopyButton()
             }
-            .padding(.horizontal, 12).frame(height: 44)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
 
-            Divider().opacity(0.5)
+            Rectangle().fill(Color.hairline).frame(height: 1)
 
             if !vm.analysis.isEmpty {
                 DisclosureGroup {
                     Text(vm.analysis)
-                        .font(.ui).foregroundStyle(.secondary)
+                        .font(.ui)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled).padding(.top, 4)
+                        .textSelection(.enabled)
+                        .padding(.top, 8)
                 } label: {
-                    Text("Diagnosis").font(.ui).foregroundStyle(.secondary)
+                    Text("Diagnosis")
+                        .font(.ui)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                Divider().opacity(0.5)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                Rectangle().fill(Color.hairline).frame(height: 1)
             }
 
             QualityPanel()
 
             ScrollView {
-                // Set like a proof: mono, open leading, a wide margin.
                 Text(vm.output)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.system(size: 12.5, design: .monospaced))
                     .lineSpacing(6)
+                    .foregroundStyle(Color.primary.opacity(0.92))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 24).padding(.vertical, 20)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
             }
             .frame(maxHeight: .infinity)
 
             if vm.phase == .done {
-                Divider().opacity(0.5)
+                Rectangle().fill(Color.hairline).frame(height: 1)
                 HStack(spacing: 8) {
                     Thumbs()
-                    Divider().frame(height: 16)
-                    TextField("Refine, e.g. shorter, add a table, for Claude Code", text: $vm.refineText, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.ui)
-                        .lineLimit(1...4)
-                        .onSubmit { vm.refine() }
-                    Button("Refine") { vm.refine() }
-                        .buttonStyle(QuietButtonStyle())
-                        .disabled(vm.refineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Rectangle().fill(Color.hairline).frame(width: 1, height: 16)
+                    HStack(spacing: 8) {
+                        TextField("Refine (e.g. shorter, add a table, for Claude Code)",
+                                  text: $vm.refineText, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .font(.ui)
+                            .lineLimit(1...4)
+                            .onSubmit { vm.refine() }
+                        Button("Refine") { vm.refine() }
+                            .buttonStyle(QuietButtonStyle())
+                            .disabled(vm.refineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                 }
-                .padding(.horizontal, 12).padding(.vertical, 12)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
         }
+        .overlay(alignment: .top) { StageProgressBar(active: vm.isBusy) }
         .card()
     }
+
+    private var wordCount: Int { vm.output.split(whereSeparator: \.isWhitespace).count }
 }
 
 /// Writes the prompt, and the acceptance tests beside it when there are any, to disk.
@@ -258,13 +404,7 @@ private struct SaveButton: View {
             .disabled(vm.output.isEmpty || vm.isBusy)
     }
 
-    /// Two files, not one. A prompt with a test suite appended cannot be pasted into a system slot,
-    /// which is the only thing most users do with it — `--e2e --out` writes them apart for the same
-    /// reason, and this used to append, so the app and the harness produced different artefacts
-    /// from the same run.
     private func save() {
-        // The bar is a non-activating panel, so the app may not be active: without this the
-        // Save panel opens unfocused and typing goes to the previous app.
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "prompt.md"
@@ -277,7 +417,6 @@ private struct SaveButton: View {
                 try suite.markdown.write(to: tests, atomically: true, encoding: .utf8)
             }
         } catch {
-            // A silent failure here is a prompt the user believes is on disk and is not.
             vm.error = "Could not save: \(error.localizedDescription)"
         }
     }
@@ -287,10 +426,10 @@ private struct CopyButton: View {
     @EnvironmentObject var vm: ImproverViewModel
     var body: some View {
         Button(vm.copied ? "Copied" : "Copy") { vm.copyOutput() }
-        .buttonStyle(PrimaryButtonStyle())
-        .help("Copy (⇧⌘C)")
-        .keyboardShortcut("c", modifiers: [.command, .shift])
-        .disabled(vm.output.isEmpty || vm.isBusy)
+            .buttonStyle(PrimaryButtonStyle())
+            .help("Copy (⇧⌘C)")
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(vm.output.isEmpty || vm.isBusy)
     }
 }
 
@@ -322,8 +461,8 @@ private struct Thumbs: View {
         } label: {
             Image(systemName: up ? (active ? "hand.thumbsup.fill" : "hand.thumbsup")
                                  : (active ? "hand.thumbsdown.fill" : "hand.thumbsdown"))
-                .font(.ui)
-                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .font(.system(size: 12))
+                .foregroundStyle(active ? (up ? Color.ok : Color.warn) : Color.secondary)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
@@ -358,13 +497,12 @@ private struct Thumbs: View {
         }
         .padding(16)
         .frame(width: 300)
+        .background(Color.barSurface)
     }
 }
 
 // MARK: - Small pieces
 
-/// Inline API-key setup in the bar. The key is only stored after the catalog fetch succeeds, so a
-/// typo keeps the card visible with an explanation instead of hiding it and failing a run later.
 final class ConnectUI: ObservableObject {
     @Published var key = ""
     @Published var busy = false
@@ -380,18 +518,23 @@ struct ConnectCard: View {
     private var placeholder: String { store.selected?.keyPlaceholder ?? "Paste your key" }
     private var subtitle: String {
         if store.selected?.isOrcaRouter == true {
-            return "Paste your OrcaRouter API key (sk-orca-…). Stored in the macOS Keychain."
+            return "Paste your OrcaRouter key (sk-orca-…). Stored in the macOS Keychain."
         }
         return "Paste an API key for this endpoint. Stored in the macOS Keychain."
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Circle().fill(Color.warn).frame(width: 6, height: 6)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(store.selected?.name ?? "Provider").font(.heading)
-                    Text(subtitle).font(.meta).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                Circle()
+                    .fill(Color.warn)
+                    .frame(width: 6, height: 6)
+                    .padding(.top, 5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Connect \(store.selected?.name ?? "provider")").font(.heading)
+                    Text(subtitle)
+                        .font(.meta)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -400,10 +543,11 @@ struct ConnectCard: View {
                         .buttonStyle(QuietButtonStyle())
                         .help("Open the OrcaRouter console")
                 }
-                Button("Settings") { ui.openSettings() }.buttonStyle(QuietButtonStyle())
+                Button("Settings") { ui.openSettings() }
+                    .buttonStyle(QuietButtonStyle())
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Group {
                     if state.reveal {
                         TextField("API key", text: $state.key, prompt: Text(placeholder))
@@ -418,32 +562,39 @@ struct ConnectCard: View {
 
                 Button { state.reveal.toggle() } label: {
                     Image(systemName: state.reveal ? "eye.slash" : "eye")
-                        .font(.ui).foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(state.busy)
                 .help(state.reveal ? "Hide" : "Show")
+                .accessibilityLabel(state.reveal ? "Hide API key" : "Show API key")
 
-                Button(state.busy ? "Connecting…" : "Save & connect") { Task { await connect() } }
+                Button(state.busy ? "Connecting" : "Save & connect") { Task { await connect() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(state.busy || state.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .onChange(of: state.key) { if state.error != nil { state.error = nil } }
-            .padding(.horizontal, 10)
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
             .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
 
             if let err = state.error {
-                Label(err, systemImage: "xmark.circle.fill")
-                    .font(.meta).foregroundStyle(Color.bad)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Circle().fill(Color.bad).frame(width: 5, height: 5)
+                    Text(err)
+                        .font(.meta)
+                        .foregroundStyle(Color.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
         }
-        .padding(14)
-        .card(radius: 14)
+        .card(padding: 16, radius: 14)
     }
 
     private func connect() async {
@@ -454,8 +605,6 @@ struct ConnectCard: View {
         state.error = nil
         do {
             _ = try await store.connect(e, apiKey: k)
-            // The card is keyed to the endpoint it was opened for, so a selection change while the
-            // request was in flight has already replaced its state; only touch our own field if not.
             if store.selected?.id == e.id { state.key = "" }
         } catch {
             state.error = error.localizedDescription
@@ -464,125 +613,166 @@ struct ConnectCard: View {
     }
 }
 
-struct StatusRow: View {
-    let text: String
-    var body: some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.mini)
-            Text(text).font(.ui).foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .transition(.opacity)
-    }
-}
-
 struct ErrorRow: View {
     @EnvironmentObject var vm: ImproverViewModel
     let message: String
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(Color.bad).frame(width: 6, height: 6).frame(width: 16)
-            Text(message).font(.ui).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            Button { vm.error = nil } label: { Image(systemName: "xmark").font(.meta) }
-                .buttonStyle(.plain).foregroundStyle(.tertiary).help("Dismiss")
+            Circle().fill(Color.bad).frame(width: 6, height: 6).padding(.top, 2)
+            Text(message)
+                .font(.ui)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { vm.error = nil } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .medium))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tertiary)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss error")
         }
-        .padding(12)
-        .card(radius: 12)
+        .card(padding: 12, radius: 12)
     }
 }
 
 // MARK: - Shared styling
 //
-// Direction: exact, quiet, a little warm. Graphite surfaces, the logo's coral used as ink in a few
-// places only (the send key, a chosen answer, the rubric figure). Four type sizes, one easing
-// curve, everything on a 4pt grid.
+// Direction: calm, exact, architectural. Neutral graphite ramp (#0E0E10 → #141416 → #1C1C1F),
+// hairline rules, off-white primary actions, and coral (#CC6B4D) reserved strictly for active
+// state, selection, the chevron mark, and the live progress edge.
 
 extension Color {
-    /// The one accent: the coral of the logo's spark. Deep enough for a white glyph on it (3.6:1)
-    /// and for coral text on the bar surface (4.5:1).
+    /// Brand accent from the logo's spark, reserved for active state and key selections.
     static let spark = Color(red: 0.80, green: 0.42, blue: 0.30)
-    /// Surface of the bar and every card above it.
-    static let barSurface = Color(red: 0.125, green: 0.118, blue: 0.137)
-    /// Off-white from the same ramp: the primary button, with dark text on it.
-    static let paper = Color(red: 0.925, green: 0.914, blue: 0.894)
-    /// Semantic colours, toned down to sit inside the palette. They mean something; never decor.
-    static let ok = Color(red: 0.52, green: 0.72, blue: 0.56)
-    static let warn = Color(red: 0.86, green: 0.67, blue: 0.40)
-    static let bad = Color(red: 0.88, green: 0.44, blue: 0.42)
+    /// Deepest neutral surface (Settings sidebar, inset panels).
+    static let canvas = Color(red: 0.055, green: 0.055, blue: 0.063)
+    /// Primary elevated card / bar surface.
+    static let barSurface = Color(red: 0.078, green: 0.078, blue: 0.086)
+    /// Raised interactive surface (inputs, chips, quiet buttons, active nav row).
+    static let raised = Color(red: 0.110, green: 0.110, blue: 0.122)
+    /// Hover / pressed step above `raised`.
+    static let raisedHover = Color(red: 0.145, green: 0.145, blue: 0.157)
+    /// Hairline border rules.
+    static let hairline = Color.white.opacity(0.08)
+    static let hairlineStrong = Color.white.opacity(0.14)
+    /// Off-white primary action surface with dark ink.
+    static let paper = Color(red: 0.937, green: 0.925, blue: 0.902)
+    static let inkOnPaper = Color(red: 0.067, green: 0.067, blue: 0.075)
+    /// Semantic colours, muted to sit cleanly on neutral graphite.
+    static let ok = Color(red: 0.37, green: 0.66, blue: 0.47)
+    static let warn = Color(red: 0.85, green: 0.64, blue: 0.35)
+    static let bad = Color(red: 0.87, green: 0.42, blue: 0.40)
 }
 
 extension Font {
-    /// The four sizes. Hierarchy comes from size and the three text roles, not from weight.
-    static let meta = Font.system(size: 11)           // counts, hints, "if you skip"
-    static let ui = Font.system(size: 12)             // controls, body
+    static let meta = Font.system(size: 11)
+    static let ui = Font.system(size: 12)
     static let heading = Font.system(size: 13, weight: .medium)
-    static let entry = Font.system(size: 15)          // the draft in the bar
+    static let entry = Font.system(size: 14.5)
     static let figure = Font.system(size: 11, design: .monospaced)
 }
 
 extension Animation {
-    /// The one curve. Short for feedback, a little longer for things that enter.
-    static let feedback = Animation.easeOut(duration: 0.16)
-    static let enter = Animation.easeOut(duration: 0.24)
+    static let feedback = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.15)
+    static let enter = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)
 }
 
 extension View {
-    /// Dark rounded surface with a hairline edge and a soft neutral shadow: the one container
-    /// style, used by the bar and every card stacked above it.
-    func card(padding: CGFloat = 0, radius: CGFloat = 16) -> some View {
+    /// Unified dark graphite surface with hairline edge, subtle top highlight, and restrained shadow.
+    func card(padding: CGFloat = 0, radius: CGFloat = 16, focused: Bool = false) -> some View {
         self.padding(padding)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.barSurface.opacity(0.97)))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08)))
+            .background(
+                ZStack(alignment: .top) {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(Color.barSurface.opacity(0.98))
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.035), .clear],
+                                             startPoint: .top, endPoint: .center))
+                        .frame(height: 36)
+                        .clipped()
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(focused ? Color.hairlineStrong : Color.hairline, lineWidth: 1)
+            )
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+            .shadow(color: .black.opacity(0.28), radius: 12, y: 6)
+    }
+
+    /// Flat hairline card for Settings (no drop shadow inside a window).
+    func settingsCard(padding: CGFloat = 16) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.barSurface))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline))
     }
 }
 
-/// A shortcut shown where it applies, instead of hiding in a tooltip.
 struct Keycap: View {
     let keys: String
     var body: some View {
         Text(keys)
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .foregroundStyle(.tertiary)
-            .padding(.horizontal, 4)
+            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+            .foregroundStyle(Color.white.opacity(0.52))
+            .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: 20)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.10)))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.raised))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.hairline))
     }
 }
 
-/// Off-white with dark text: the one primary action in a card (Copy, Write prompt, Send).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Color.barSurface)
+            .foregroundStyle(Color.inkOnPaper)
             .padding(.horizontal, 12)
-            .frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.paper))
-            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.paper.opacity(configuration.isPressed ? 0.88 : 1)))
+            .opacity(enabled ? 1 : 0.38)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.feedback, value: configuration.isPressed)
     }
 }
 
-/// A raised step of the surface: every secondary action (Save, Expand, Refine, Settings).
 struct QuietButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.ui)
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .frame(height: 24)
+            .foregroundStyle(Color.primary.opacity(0.88))
+            .padding(.horizontal, 10)
+            .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(configuration.isPressed ? 0.12 : 0.07)))
-            .opacity(enabled ? 1 : 0.4)
+                .fill(configuration.isPressed ? Color.raisedHover : Color.raised))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.hairline))
+            .opacity(enabled ? 1 : 0.38)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.feedback, value: configuration.isPressed)
+    }
+}
+
+struct DestructiveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.ui)
+            .foregroundStyle(Color.bad)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.bad.opacity(configuration.isPressed ? 0.16 : 0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.bad.opacity(0.24)))
+            .opacity(enabled ? 1 : 0.38)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.feedback, value: configuration.isPressed)
     }
 }
@@ -597,7 +787,6 @@ extension PromptTarget {
     }
 }
 
-/// Wrapping row layout for option chips.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 

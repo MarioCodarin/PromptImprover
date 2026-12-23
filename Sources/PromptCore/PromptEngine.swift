@@ -36,18 +36,22 @@ public struct PromptEngine {
     }
 
     /// Review (Deep only). Nil means the reply could not be parsed: not a reason to discard the prompt.
-    public func verify(prompt: String, budget: Budget = .unbounded()) async throws -> Critique? {
+    public func verify(prompt: String, questions: [ClarifyingQuestion] = [],
+                       budget: Budget = .unbounded()) async throws -> Critique? {
         let raw = try await transport.complete(system: MetaPrompts.critic(target: target),
-                                               messages: [.user(MetaPrompts.criticInput(prompt: prompt, draft: draft, target: target))],
+                                               messages: [.user(MetaPrompts.criticInput(prompt: prompt, draft: draft,
+                                                                                        target: target, questions: questions))],
                                                model: model, options: options(.critique, budget))
         return ResponseParsing.parseCritique(raw)
     }
 
     /// Repair. One targeted rewrite from concrete, quoted feedback (GEPA's reflective mutation).
-    public func repair(prompt: String, issues: [CritiqueIssue], budget: Budget = .unbounded()) -> AsyncThrowingStream<String, Error> {
+    public func repair(prompt: String, issues: [CritiqueIssue], questions: [ClarifyingQuestion] = [],
+                       budget: Budget = .unbounded()) -> AsyncThrowingStream<String, Error> {
         stream(system: MetaPrompts.repair,
                messages: [.user(MetaPrompts.repairInput(prompt: prompt, issues: issues, target: target,
-                                                        draft: draft, lengthTarget: target.lengthTarget))],
+                                                        draft: draft, lengthTarget: target.lengthTarget,
+                                                        questions: questions))],
                kind: .repair, budget: budget)
     }
 

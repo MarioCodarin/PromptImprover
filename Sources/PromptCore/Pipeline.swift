@@ -99,10 +99,16 @@ public struct PromptPipeline {
     /// Running out of time here is not a failure: the writer works without a diagnosis (Fast
     /// always does), so a slow clarify degrades to "no questions" instead of ending the run.
     public func clarify(budget: Budget = Budget(deadline: Date().addingTimeInterval(90))) async throws -> Diagnosis {
+        return try await clarifyWithStatus(budget: budget).diagnosis
+    }
+
+    /// Same as `clarify`, also reporting whether the call finished (so callers don't count a
+    /// timed-out degrade as a completed model call).
+    public func clarifyWithStatus(budget: Budget = Budget(deadline: Date().addingTimeInterval(90))) async throws -> (diagnosis: Diagnosis, completed: Bool) {
         do {
-            return try await engine.diagnose(budget: budget)
+            return (try await engine.diagnose(budget: budget), true)
         } catch LLMError.deadline {
-            return .empty
+            return (.empty, false)
         }
     }
 
@@ -170,7 +176,7 @@ public struct PromptPipeline {
                     if request.rigor.writesTests {
                         out.yield(.stage(.review))
                         do {
-                            critique = try await engine.verify(prompt: best.text, budget: budget)
+                            critique = try await engine.verify(prompt: best.text, questions: questions, budget: budget)
                             calls += 1
                             if let critique { out.yield(.critique(critique)) }
                         } catch LLMError.deadline {
@@ -194,7 +200,8 @@ public struct PromptPipeline {
                         out.yield(.stage(.repair))
                         var partial = ""
                         do {
-                            for try await p in engine.repair(prompt: best.text, issues: issues, budget: budget) {
+                            for try await p in engine.repair(prompt: best.text, issues: issues,
+                                                             questions: questions, budget: budget) {
                                 partial = p
                                 out.yield(.partial(p))
                             }
