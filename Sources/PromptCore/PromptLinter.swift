@@ -208,9 +208,27 @@ public enum PromptLinter {
         for (i, line) in text.components(separatedBy: "\n").enumerated() {
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("```") || t.hasPrefix("~~~") { fenced.toggle() }
-            else if !fenced, headingTitle(of: line) != nil { found.insert(i) }
+            else if !fenced, isTypesetHeading(line) { found.insert(i) }
         }
         return found
+    }
+
+    /// Stricter than `headingTitle`, which forgives loose markup so the linter does not miss a
+    /// section. On screen, only a line that is a heading from end to end should look like one.
+    private static func isTypesetHeading(_ line: String) -> Bool {
+        guard headingTitle(of: line) != nil else { return false }
+        var t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("#") { return t.drop { $0 == "#" }.first == " " }
+        if t.hasSuffix(":") { t.removeLast() }
+        guard let mark = ["**", "__", "*", "_"].first(where: t.hasPrefix),
+              t.count > mark.count * 2, t.hasSuffix(mark) else { return false }
+        return !t.dropFirst(mark.count).dropLast(mark.count).contains(mark)
+    }
+
+    /// The first `lines` lines of a text, for previews that show only the top of a long prompt.
+    public static func head(of text: String, lines: Int) -> String {
+        text.split(separator: "\n", maxSplits: lines, omittingEmptySubsequences: false)
+            .prefix(lines).joined(separator: "\n")
     }
 
     /// Every keyword that names a section, across every target.

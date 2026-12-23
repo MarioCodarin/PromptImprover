@@ -20,6 +20,17 @@ public enum SelfTest {
         check("outline: headings outside fences only",
               PromptLinter.headingLines(in: "# Goal\ntext\n```\n# comment\n```\n**Output**") == [0, 5])
 
+        check("outline: a sentence that opens with emphasis is not a heading",
+              PromptLinter.headingLines(in: "**Note** never delete data.\n*Do not* touch the API\n__init__.py is the entry\n**Objective** Stop the drops.\n#hashtag") == [])
+        check("outline: whole emphasised lines are headings",
+              PromptLinter.headingLines(in: "**Output:**\n**Goal**:\n__Context__") == [0, 1, 2])
+        check("outline: the preview takes only the first lines",
+              PromptLinter.head(of: "a\n\nb\nc", lines: 3) == "a\n\nb")
+        let cache = LastResult<String, Int>()
+        var builds = 0
+        for input in ["x", "x", "yy"] { _ = cache.value(for: input) { builds += 1; return $0.count } }
+        check("outline: unchanged text is not rebuilt", builds == 2 && cache.value(for: "yy") { _ in 0 } == 2, "built \(builds)")
+
         // MARK: Rubric
 
         let perfect = Diagnosis(scores: Dictionary(uniqueKeysWithValues: Axis.allCases.map {

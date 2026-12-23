@@ -167,6 +167,8 @@ struct Chip: View {
 
 // MARK: - Result (compact preview)
 
+@MainActor private let expandedText = LastResult<String, AttributedString>()
+
 /// The prompt as a document: section headings bright, body quieter.
 private func styled(_ output: String) -> AttributedString {
     let headings = PromptLinter.headingLines(in: output)
@@ -196,7 +198,8 @@ struct ResultPreview: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 } else {
-                    Text(styled(vm.output))
+                    // Only the top is visible, so a long stream does not restyle the whole prompt.
+                    Text(styled(PromptLinter.head(of: vm.output, lines: 9)))
                         .lineSpacing(4)
                         .lineLimit(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,7 +320,7 @@ struct ExpandedResult: View {
             QualityPanel()
 
             ScrollView {
-                Text(styled(vm.output))
+                Text(expandedText.value(for: vm.output, styled))
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
