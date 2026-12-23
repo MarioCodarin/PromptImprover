@@ -20,13 +20,13 @@ struct QualityPanel: View {
     var body: some View {
         if vm.lint != nil || vm.critique != nil {
             DisclosureGroup(isExpanded: $ui.open) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 16) {
                     metricsStrip
                     if let c = vm.critique { verdict(c) }
                     if let l = vm.lint { structure(l) }
                     if let s = vm.evalSuite { tests(s) }
                 }
-                .padding(.top, 10)
+                .padding(.top, 12)
                 .padding(.bottom, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } label: {
@@ -66,8 +66,7 @@ struct QualityPanel: View {
                 Text(l.summary).font(.meta).foregroundStyle(.secondary)
             }
 
-            // Compact tabular metadata bar
-            HStack(spacing: 12) {
+            HStack(spacing: 24) {
                 metric("\(vm.calls)", label: vm.calls == 1 ? "call" : "calls")
                 metric(String(format: "%.1fs", vm.elapsed), label: "time")
                 metric("\(vm.tokensIn)/\(vm.tokensOut)", label: "tokens")
@@ -79,10 +78,6 @@ struct QualityPanel: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
 
             if let c = vm.critique, !c.strengths.isEmpty {
                 Text("Working: " + c.strengths.joined(separator: " · "))
@@ -101,13 +96,13 @@ struct QualityPanel: View {
     }
 
     private func metric(_ value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 0) {
             Text(value)
                 .font(.figure.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(Color.primary.opacity(0.9))
             Text(label)
-                .font(.system(size: 10))
+                .font(.meta)
                 .foregroundStyle(.tertiary)
         }
     }
@@ -138,7 +133,7 @@ struct QualityPanel: View {
     }
 
     private func structure(_ l: PromptLinter.Report) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if l.issues.isEmpty {
                 Text("No structural defects").font(.meta).foregroundStyle(.secondary)
             }
@@ -184,8 +179,8 @@ private struct ScoreRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(label).font(.meta).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
+        HStack(spacing: 12) {
+            Text(label).font(.meta).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.08))

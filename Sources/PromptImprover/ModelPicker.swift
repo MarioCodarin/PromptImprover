@@ -14,8 +14,8 @@ struct ModelMenu: View {
             ui.notice = nil
             ui.open = true
         } label: {
-            HStack(spacing: 6) {
-                Circle().fill(statusColor).frame(width: 6, height: 6)
+            HStack(spacing: 4) {
+                if needsKey { Circle().fill(Color.warn).frame(width: 4, height: 4) }
                 Text(shortName(store.selected?.selectedModel) ?? "Choose model")
                     .font(.ui)
                     .foregroundStyle(.secondary)
@@ -34,11 +34,7 @@ struct ModelMenu: View {
         }
     }
 
-    private var statusColor: Color {
-        guard let e = store.selected else { return .secondary }
-        guard store.hasKey(e) else { return .warn }
-        return e.selectedModel == nil ? .secondary : .ok
-    }
+    private var needsKey: Bool { store.selected.map { !store.hasKey($0) } ?? false }
 
     private var help: String {
         guard let e = store.selected else { return "Choose a model" }
@@ -103,12 +99,12 @@ private struct ModelPickerPopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             header
             search
             if let notice = ui.notice {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Circle().fill(Color.bad).frame(width: 5, height: 5)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(Color.bad).frame(width: 4, height: 4)
                     Text(notice)
                         .font(.meta)
                         .foregroundStyle(Color.bad)
@@ -117,7 +113,7 @@ private struct ModelPickerPopover: View {
             }
             content
         }
-        .padding(14)
+        .padding(12)
         .frame(width: 340)
         .background(Color.barSurface)
         .onAppear { searchFocused = true }
@@ -141,7 +137,7 @@ private struct ModelPickerPopover: View {
                     HStack(spacing: 4) {
                         Text(viewing?.name ?? "Models").font(.heading)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -166,7 +162,7 @@ private struct ModelPickerPopover: View {
     }
 
     private var search: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.meta).foregroundStyle(.tertiary)
             TextField("Search models", text: $ui.query)
                 .textFieldStyle(.plain)
@@ -183,16 +179,15 @@ private struct ModelPickerPopover: View {
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: 32)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
     }
 
     @ViewBuilder
     private var content: some View {
         if let e = viewing, !store.hasKey(e) {
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 Text("Add an API key to fetch models.")
                     .font(.meta)
                     .foregroundStyle(.secondary)
@@ -250,16 +245,14 @@ private struct ModelPickerPopover: View {
                 Spacer(minLength: 8)
                 if selected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.spark)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.primary)
                 }
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(selected ? Color.raisedHover : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(selected ? Color.hairline : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
