@@ -131,18 +131,10 @@ enum MenuBarIcon {
             chevron.line(to: NSPoint(x: 2.5, y: 15))
             chevron.stroke()
 
-            NSBezierPath(roundedRect: NSRect(x: 9.5, y: 14, width: 5.5, height: 2), xRadius: 1, yRadius: 1).fill()
-
-            // Spark: bigger while the model is working.
-            let c = NSPoint(x: 13.5, y: 5)
-            let r: CGFloat = busy ? 5 : 4.2
-            let spark = NSBezierPath()
-            spark.move(to: NSPoint(x: c.x, y: c.y - r))
-            for p in [NSPoint(x: c.x + r, y: c.y), NSPoint(x: c.x, y: c.y + r),
-                      NSPoint(x: c.x - r, y: c.y), NSPoint(x: c.x, y: c.y - r)] {
-                spark.curve(to: p, controlPoint1: c, controlPoint2: c)
-            }
-            spark.fill()
+            // Cursor: an underline at rest, a full block while the model is working.
+            let cursor = busy ? NSRect(x: 10.5, y: 5.5, width: 5, height: 10.5)
+                              : NSRect(x: 9.5, y: 14, width: 6.5, height: 2)
+            NSBezierPath(roundedRect: cursor, xRadius: 1, yRadius: 1).fill()
             return true
         }
         img.isTemplate = true

@@ -53,7 +53,7 @@ struct QuickBarView: View {
     }
 }
 
-// MARK: - Two-tier command bar
+// MARK: - Command bar
 
 struct PromptBar: View {
     @EnvironmentObject var store: EndpointStore
@@ -76,40 +76,35 @@ struct PromptBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Tier 1: spacious prompt input
             HStack(alignment: .top, spacing: 12) {
                 AppMenu()
-                    .padding(.top, 2)
+                    .padding(.top, 4)
 
                 TextField("Describe what you want to build or ask", text: $vm.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.entry)
-                    .lineSpacing(3)
+                    .lineSpacing(4)
                     .lineLimit(1...(vm.expanded ? 3 : 8))
                     .focused($focused)
                     .onSubmit(submit)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
 
                 SendButton(canSend: canSend) {
                     vm.isBusy ? vm.cancel() : send()
                 }
             }
-            .padding(.leading, 14)
+            .padding(.leading, 16)
             .padding(.trailing, 12)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
 
-            Rectangle().fill(Color.hairline).frame(height: 1)
-
-            // Tier 2: quiet, aligned control strip
-            HStack(spacing: 8) {
+            HStack(spacing: 16) {
                 TargetMenu()
-                dotDivider
                 ModelMenu()
-                dotDivider
                 OptionsMenu()
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
 
                 if vm.phase != .idle && !vm.isBusy {
                     Button {
@@ -120,13 +115,10 @@ struct PromptBar: View {
                             Image(systemName: "plus")
                                 .font(.system(size: 11, weight: .medium))
                             Text("New")
-                                .font(.meta)
+                                .font(.ui)
                         }
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
                         .frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.raised))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.hairline))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -145,24 +137,22 @@ struct PromptBar: View {
                 .accessibilityLabel("Settings and API keys")
 
                 if canSend && !vm.isBusy && vm.phase != .answering {
-                    Keycap(keys: vm.phase == .done ? "⌘↩" : "↩")
+                    Text(vm.phase == .done ? "⌘↩" : "↩")
+                        .font(.meta)
+                        .foregroundStyle(.tertiary)
                         .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Color.canvas.opacity(0.45))
+            // Lines up with the text field: inset, mark, gap.
+            .padding(.leading, 48)
+            .padding(.trailing, 16)
+            .frame(height: 32)
+            .padding(.bottom, 8)
         }
         .animation(.feedback, value: canSend)
         .card(radius: 16, focused: focused)
         .onAppear { focused = true }
         .onChange(of: ui.focusToken) { focused = true }
-    }
-
-    private var dotDivider: some View {
-        Rectangle()
-            .fill(Color.hairlineStrong)
-            .frame(width: 1, height: 12)
     }
 }
 
@@ -177,12 +167,10 @@ private struct SendButton: View {
         Button(action: action) {
             Image(systemName: vm.isBusy ? "stop.fill" : "arrow.up")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(vm.isBusy ? Color.primary : (live ? Color.white : Color.secondary.opacity(0.5)))
+                .foregroundStyle(vm.isBusy ? Color.primary : (live ? Color.inkOnPaper : Color.secondary.opacity(0.5)))
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(vm.isBusy ? Color.raisedHover : (live ? Color.spark : Color.raised)))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(live && !vm.isBusy ? Color.spark.opacity(0.5) : Color.hairline))
+                    .fill(vm.isBusy ? Color.raisedHover : (live ? Color.paper : Color.raised)))
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .animation(.feedback, value: live)
         }
@@ -214,6 +202,7 @@ private struct AppMenu: View {
                 .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
+        .tint(Color.secondary)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Prompt Improver menu")
@@ -232,7 +221,7 @@ private struct TargetMenu: View {
             }
             .pickerStyle(.inline)
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: vm.target.icon)
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
@@ -242,6 +231,8 @@ private struct TargetMenu: View {
             }
         }
         .menuStyle(.borderlessButton)
+        .tint(Color.secondary)
+        .menuIndicator(.hidden)
         .fixedSize()
         .help("What the prompt is for")
     }
@@ -259,7 +250,7 @@ private struct OptionsMenu: View {
             Divider()
             Toggle("Ask clarifying questions", isOn: $vm.askQuestions)
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
@@ -269,6 +260,7 @@ private struct OptionsMenu: View {
             }
         }
         .menuStyle(.borderlessButton)
+        .tint(Color.secondary)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("\(vm.rigor.rawValue): \(vm.rigor.blurb) · Questions \(vm.askQuestions ? "on" : "off")")
@@ -278,7 +270,7 @@ private struct OptionsMenu: View {
 enum PromptGlyph {
     static let image: NSImage = {
         let img = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { _ in
-            NSColor(Color.spark).set()
+            NSColor(Color.paper).set()
             let chevron = NSBezierPath()
             chevron.lineWidth = 2
             chevron.lineCapStyle = .round
@@ -287,7 +279,8 @@ enum PromptGlyph {
             chevron.line(to: NSPoint(x: 9.5, y: 10))
             chevron.line(to: NSPoint(x: 4, y: 15))
             chevron.stroke()
-            NSBezierPath(roundedRect: NSRect(x: 11, y: 13.5, width: 6, height: 2), xRadius: 1, yRadius: 1).fill()
+            NSColor(Color.spark).set()
+            NSBezierPath(roundedRect: NSRect(x: 12, y: 4, width: 4, height: 12), xRadius: 1, yRadius: 1).fill()
             return true
         }
         img.isTemplate = false

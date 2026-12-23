@@ -2,36 +2,26 @@ import SwiftUI
 import PromptCore
 import AppKit
 
-/// The app mark: a prompt chevron with a cursor, and a spark that "improves" it.
+/// The app mark: a prompt chevron and a block cursor, flat.
 /// Used in-app and rendered to the .icns at build time (`--render-icon`).
 struct LogoMark: View {
     var size: CGFloat = 64
 
-    private let spark = LinearGradient(colors: [Color(red: 1.0, green: 0.72, blue: 0.30),
-                                                Color(red: 1.0, green: 0.42, blue: 0.30)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-
     var body: some View {
+        let tile = RoundedRectangle(cornerRadius: size * 0.235, style: .continuous)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.235, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.20), Color(white: 0.06)], startPoint: .top, endPoint: .bottom))
-            RoundedRectangle(cornerRadius: size * 0.235, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.10), lineWidth: max(1, size * 0.012))
+            tile.fill(Color.barSurface)
+            tile.strokeBorder(Color.white.opacity(0.10), lineWidth: max(1, size * 0.012))
 
             Chevron()
-                .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.085, lineCap: .round, lineJoin: .round))
+                .stroke(Color.paper, style: StrokeStyle(lineWidth: size * 0.085, lineCap: .round, lineJoin: .round))
                 .frame(width: size * 0.20, height: size * 0.32)
-                .offset(x: -size * 0.15, y: size * 0.06)
+                .offset(x: -size * 0.13)
 
-            Capsule()
-                .fill(Color.white.opacity(0.38))
-                .frame(width: size * 0.22, height: size * 0.085)
-                .offset(x: size * 0.10, y: size * 0.18)
-
-            Spark()
-                .fill(spark)
-                .frame(width: size * 0.30, height: size * 0.30)
-                .offset(x: size * 0.17, y: -size * 0.17)
+            RoundedRectangle(cornerRadius: size * 0.02)
+                .fill(Color.spark)
+                .frame(width: size * 0.17, height: size * 0.40)
+                .offset(x: size * 0.16)
         }
         .frame(width: size, height: size)
     }
@@ -43,20 +33,6 @@ private struct Chevron: Shape {
         p.move(to: CGPoint(x: r.minX, y: r.minY))
         p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
         p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        return p
-    }
-}
-
-/// Four-point star with concave sides.
-struct Spark: Shape {
-    func path(in r: CGRect) -> Path {
-        let c = CGPoint(x: r.midX, y: r.midY)
-        let pts = [CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.maxX, y: r.midY),
-                   CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.minX, y: r.midY)]
-        var p = Path()
-        p.move(to: pts[0])
-        for i in 1...4 { p.addQuadCurve(to: pts[i % 4], control: c) }
-        p.closeSubpath()
         return p
     }
 }
