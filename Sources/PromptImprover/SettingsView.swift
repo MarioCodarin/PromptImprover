@@ -61,7 +61,7 @@ struct SettingsView: View {
             Rectangle().fill(Color.hairline).frame(width: 1)
 
             ZStack {
-                Color(red: 0.067, green: 0.067, blue: 0.075)
+                Color.barSurface
                 Group {
                     switch activeSection {
                     case .endpoints:
@@ -88,7 +88,7 @@ struct SettingsView: View {
             // Space for transparent macOS window buttons
             Spacer().frame(height: 36)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 LogoMark(size: 28)
                 Text("Prompt Improver")
                     .font(.system(size: 13, weight: .semibold))
@@ -103,28 +103,26 @@ struct SettingsView: View {
                     Button {
                         tab = section.rawValue
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             Image(systemName: section.icon)
                                 .font(.system(size: 13))
-                                .foregroundStyle(selected ? Color.spark : Color.secondary)
+                                .foregroundStyle(selected ? Color.primary : Color.secondary)
                                 .frame(width: 16)
                             Text(section.title)
                                 .font(.system(size: 13, weight: selected ? .medium : .regular))
                                 .foregroundStyle(selected ? Color.primary : Color.secondary)
                             Spacer()
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8)
                         .frame(height: 32)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(selected ? Color.raised : Color.clear))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(selected ? Color.hairline : Color.clear))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
 
             Spacer()
 
@@ -136,16 +134,14 @@ struct SettingsView: View {
                     tab = SettingsSection.endpoints.rawValue
                 } label: {
                     HStack(spacing: 8) {
-                        Circle()
-                            .fill(keyed ? Color.ok : Color.warn)
-                            .frame(width: 6, height: 6)
-                        VStack(alignment: .leading, spacing: 1) {
+                        if !keyed { Circle().fill(Color.warn).frame(width: 4, height: 4) }
+                        VStack(alignment: .leading, spacing: 0) {
                             Text(e.name)
                                 .font(.meta.weight(.medium))
                                 .foregroundStyle(Color.primary.opacity(0.9))
                                 .lineLimit(1)
                             Text(keyed ? "API key ready" : "No API key")
-                                .font(.system(size: 10.5))
+                                .font(.meta)
                                 .foregroundStyle(.tertiary)
                         }
                         Spacer()
@@ -169,13 +165,14 @@ private struct PageHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 18, weight: .medium))
+                .font(.title)
                 .foregroundStyle(Color.primary)
             Text(subtitle)
                 .font(.ui)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 8)
     }
 }
 
@@ -205,19 +202,16 @@ private struct SegmentPicker<T: Identifiable & Hashable>: View {
                         .foregroundStyle(active ? Color.primary : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
                             .fill(active ? Color.raisedHover : Color.clear))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(active ? Color.hairlineStrong : Color.clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .animation(.feedback, value: selection)
             }
         }
-        .padding(3)
+        .padding(4)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.canvas))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
     }
 }
 
@@ -231,16 +225,14 @@ private struct GeneralSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "General", subtitle: "Startup, default depth, and active API key status.")
+            VStack(alignment: .leading, spacing: 0) {
+                PageHeader(title: "General", subtitle: "Startup, default depth, and active API key status")
 
                 // Quick API key status & jump straight to key management
                 if let e = store.selected {
                     let hasKey = store.hasKey(e)
                     HStack(spacing: 12) {
-                        Circle()
-                            .fill(hasKey ? Color.ok : Color.warn)
-                            .frame(width: 7, height: 7)
+                        if !hasKey { Circle().fill(Color.warn).frame(width: 4, height: 4) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(hasKey ? "API key configured for \(e.name)" : "No API key set for \(e.name)")
                                 .font(.heading)
@@ -284,13 +276,11 @@ private struct GeneralSettings: View {
                 }
                 .settingsCard()
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     CardTitle(text: "Default depth")
                     SegmentPicker(options: Rigor.allCases, selection: $vm.rigor) { $0.rawValue }
                     Text(vm.rigor.blurb)
                         .font(.meta).foregroundStyle(.secondary)
-                    Text("The deterministic structural check always runs locally at no cost.")
-                        .font(.meta).foregroundStyle(.tertiary)
                 }
                 .settingsCard()
 
@@ -299,10 +289,11 @@ private struct GeneralSettings: View {
                     Button("Quit Prompt Improver") { NSApp.terminate(nil) }
                         .buttonStyle(DestructiveButtonStyle())
                 }
+                .padding(.top, 16)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
-            .padding(.top, 34)
+            .padding(.top, 32)
         }
         .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -326,10 +317,10 @@ private struct ProfileSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "Profile", subtitle: "Everything except your name is sent to your active endpoint so questions and prompts fit you.")
+            VStack(alignment: .leading, spacing: 0) {
+                PageHeader(title: "Profile", subtitle: "Everything except your name is sent to your active endpoint so questions and prompts fit you")
 
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     Avatar(initials: profiles.profile.initials, size: 44)
                     VStack(alignment: .leading, spacing: 4) {
                         TextField("", text: $profiles.profile.name, prompt: Text("Your name (local only)"))
@@ -343,7 +334,7 @@ private struct ProfileSettings: View {
                 }
                 .settingsCard()
 
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 16) {
                     CardTitle(text: "Style preferences")
                     labeledRow("Expertise") {
                         SegmentPicker(options: UserProfile.Expertise.allCases, selection: $profiles.profile.expertise) { $0.rawValue }
@@ -367,7 +358,7 @@ private struct ProfileSettings: View {
                     HStack {
                         Text("Usual agent / app").font(.ui).foregroundStyle(.secondary)
                         Spacer()
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             TextField("", text: $profiles.profile.defaultAgent, prompt: Text("e.g. Claude Code"))
                                 .textFieldStyle(.plain)
                                 .font(.ui)
@@ -377,17 +368,16 @@ private struct ProfileSettings: View {
                                 }
                             } label: {
                                 Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.tertiary)
                             }
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
                             .fixedSize()
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 12)
                         .frame(width: 170, height: 28)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     }
                 }
                 .settingsCard()
@@ -400,13 +390,12 @@ private struct ProfileSettings: View {
                         .scrollContentBackground(.hidden)
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     Text("Rules applied to every prompt, e.g. \"cite primary sources\" or \"assume EU context\".")
                         .font(.meta).foregroundStyle(.tertiary)
                 }
                 .settingsCard()
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     Toggle("Learn from my ratings", isOn: $profiles.profile.learnFromFeedback)
                         .toggleStyle(.switch)
                         .font(.ui)
@@ -416,7 +405,7 @@ private struct ProfileSettings: View {
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
+                            .padding(12)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.canvas))
                             .padding(.top, 6)
                     }
@@ -427,7 +416,7 @@ private struct ProfileSettings: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
-            .padding(.top, 34)
+            .padding(.top, 32)
         }
     }
 
@@ -454,12 +443,11 @@ struct Avatar: View {
             } else {
                 Text(initials)
                     .font(.system(size: size * 0.36, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.spark)
+                    .foregroundStyle(Color.primary)
             }
         }
         .frame(width: size, height: size)
         .background(Circle().fill(Color.raised))
-        .overlay(Circle().strokeBorder(Color.hairlineStrong))
     }
 }
 
@@ -470,14 +458,15 @@ private struct FeedbackSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "Feedback", subtitle: "Local tag counts only — prompt text is never stored.")
+            VStack(alignment: .leading, spacing: 0) {
+                PageHeader(title: "Feedback", subtitle: "Local tag counts only. Prompt text is never stored")
 
-                HStack(spacing: 12) {
+                HStack(spacing: 16) {
                     statCard(value: "\(profiles.feedback.count)", label: "Ratings")
                     statCard(value: profiles.satisfaction.map { "\(Int($0 * 100))%" } ?? "—", label: "Liked")
                     statCard(value: "\(profiles.learnedPreferences.count)", label: "Learned")
                 }
+                .settingsCard()
 
                 VStack(alignment: .leading, spacing: 8) {
                     CardTitle(text: "Learned preferences")
@@ -488,7 +477,7 @@ private struct FeedbackSettings: View {
                     } else {
                         ForEach(profiles.learnedPreferences, id: \.self) { p in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Circle().fill(Color.spark).frame(width: 5, height: 5).padding(.top, 2)
+                                Circle().fill(Color.secondary).frame(width: 4, height: 4).padding(.top, 4)
                                 Text(p).font(.ui)
                             }
                         }
@@ -496,7 +485,7 @@ private struct FeedbackSettings: View {
                 }
                 .settingsCard()
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         CardTitle(text: "Recent ratings")
                         Spacer()
@@ -510,7 +499,7 @@ private struct FeedbackSettings: View {
                     } else {
                         ForEach(Array(profiles.feedback.prefix(12).enumerated()), id: \.element.id) { idx, e in
                             if idx > 0 { Rectangle().fill(Color.hairline).frame(height: 1) }
-                            HStack(spacing: 10) {
+                            HStack(spacing: 12) {
                                 Image(systemName: e.positive ? "hand.thumbsup" : "hand.thumbsdown")
                                     .font(.system(size: 12))
                                     .foregroundStyle(e.positive ? Color.ok : Color.warn)
@@ -530,21 +519,21 @@ private struct FeedbackSettings: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
-            .padding(.top, 34)
+            .padding(.top, 32)
         }
     }
 
     private func statCard(value: String, label: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(value)
-                .font(.system(size: 24, weight: .medium, design: .rounded))
+                .font(.title)
                 .monospacedDigit()
                 .foregroundStyle(Color.primary)
             Text(label)
                 .font(.meta)
                 .foregroundStyle(.secondary)
         }
-        .settingsCard(padding: 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -556,7 +545,7 @@ private struct EndpointsSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     PageHeader(title: "API & Models",
                                subtitle: "Manage API keys, providers, and models. Keys live only in your macOS Keychain.")
@@ -574,10 +563,9 @@ private struct EndpointsSettings: View {
                             Image(systemName: "plus").font(.system(size: 11, weight: .medium))
                             Text("Add provider").font(.ui)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 12)
                         .frame(height: 26)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -586,7 +574,7 @@ private struct EndpointsSettings: View {
 
                 // Compact endpoint selector row
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         ForEach(store.endpoints) { e in
                             let editing = e.id == ui.editingID
                             let active = e.id == store.selectedID
@@ -594,25 +582,21 @@ private struct EndpointsSettings: View {
                             Button {
                                 ui.editingID = e.id
                             } label: {
-                                HStack(spacing: 6) {
-                                    Circle()
-                                        .fill(keyed ? Color.ok : Color.warn)
-                                        .frame(width: 6, height: 6)
+                                HStack(spacing: 8) {
+                                    if !keyed { Circle().fill(Color.warn).frame(width: 4, height: 4) }
                                     Text(e.name)
                                         .font(.system(size: 12, weight: editing ? .medium : .regular))
                                         .foregroundStyle(editing ? Color.primary : Color.secondary)
                                     if active {
                                         Text("active")
-                                            .font(.system(size: 10))
+                                            .font(.meta)
                                             .foregroundStyle(.tertiary)
                                     }
                                 }
-                                .padding(.horizontal, 10)
-                                .frame(height: 30)
+                                .padding(.horizontal, 12)
+                                .frame(height: 32)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(editing ? Color.raisedHover : Color.barSurface))
-                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(editing ? Color.hairlineStrong : Color.hairline))
+                                    .fill(editing ? Color.raisedHover : Color.clear))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -633,7 +617,7 @@ private struct EndpointsSettings: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
-            .padding(.top, 34)
+            .padding(.top, 32)
         }
         .onAppear { ui.editingID = ui.editingID ?? store.selectedID ?? store.endpoints.first?.id }
     }
@@ -737,8 +721,8 @@ private struct EndpointEditor: View {
     }
 
     private func editorContent(_ e: Endpoint) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // 1. API Key card (most prominent)
+        VStack(alignment: .leading, spacing: 0) {
+            // 1. API key (most prominent)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     CardTitle(text: "API key")
@@ -747,7 +731,8 @@ private struct EndpointEditor: View {
                     if let url = e.consoleURL {
                         Link("Get a key", destination: url)
                             .font(.meta)
-                            .foregroundStyle(Color.spark)
+                            .foregroundStyle(Color.primary)
+                            .underline()
                     }
                 }
 
@@ -777,14 +762,13 @@ private struct EndpointEditor: View {
                     .accessibilityLabel(model.reveal ? "Hide API key" : "Show API key")
                 }
                 .padding(.leading, 12)
-                .padding(.trailing, 6)
+                .padding(.trailing, 4)
                 .frame(height: 36)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
 
                 HStack(spacing: 8) {
                     if let s = model.status {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Circle().fill(s.ok ? Color.ok : Color.bad).frame(width: 5, height: 5)
                             Text(s.text)
                                 .font(.meta)
@@ -821,7 +805,7 @@ private struct EndpointEditor: View {
             }
             .settingsCard()
 
-            // 2. Connection card
+            // 2. Connection
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     CardTitle(text: "Connection")
@@ -838,10 +822,9 @@ private struct EndpointEditor: View {
                             .textFieldStyle(.plain)
                             .font(.ui)
                             .disabled(model.loading)
-                            .padding(.horizontal, 10)
-                            .frame(height: 30)
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     }
                     .frame(width: 170)
 
@@ -851,10 +834,9 @@ private struct EndpointEditor: View {
                             .textFieldStyle(.plain)
                             .font(.system(size: 12, design: .monospaced))
                             .disabled(model.loading)
-                            .padding(.horizontal, 10)
-                            .frame(height: 30)
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     }
                 }
                 HStack(spacing: 12) {
@@ -871,7 +853,7 @@ private struct EndpointEditor: View {
             }
             .settingsCard()
 
-            // 3. Model & reasoning card
+            // 3. Model & reasoning
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     CardTitle(text: "Model")
@@ -890,7 +872,7 @@ private struct EndpointEditor: View {
                         .font(.meta).foregroundStyle(.secondary)
                 } else {
                     if e.models.count > 8 {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass").font(.meta).foregroundStyle(.tertiary)
                             TextField("Search \(e.models.count) models", text: $model.query)
                                 .textFieldStyle(.plain)
@@ -904,10 +886,9 @@ private struct EndpointEditor: View {
                                 .accessibilityLabel("Clear search")
                             }
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 12)
                         .frame(height: 28)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                     }
                     modelList(e)
                 }
@@ -917,9 +898,8 @@ private struct EndpointEditor: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Reasoning effort").font(.ui)
-                        Text("JSON stages lower medium or higher to low; the write keeps your setting.")
-                            .font(.meta).foregroundStyle(.tertiary)
                     }
+                    .help("JSON stages lower medium or higher to low; the write keeps your setting")
                     Spacer()
                     Picker("", selection: field(\.reasoningEffort, fallback: nil)) {
                         Text("Model default").tag(String?.none)
@@ -961,10 +941,10 @@ private struct EndpointEditor: View {
             Text("Unsaved").font(.meta).foregroundStyle(Color.warn)
         } else if store.hasKey(e) {
             HStack(spacing: 4) {
-                Image(systemName: "lock.fill").font(.system(size: 10))
+                Image(systemName: "lock.fill").font(.meta)
                 Text("In Keychain").font(.meta)
             }
-            .foregroundStyle(Color.ok)
+            .foregroundStyle(.secondary)
         } else {
             Text("No key").font(.meta).foregroundStyle(.tertiary)
         }
@@ -983,7 +963,7 @@ private struct EndpointEditor: View {
                     ForEach(matches, id: \.self) { m in
                         let selected = e.selectedModel == m
                         Button { setModel(m, on: e) } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Text(m)
                                     .font(.ui)
                                     .foregroundStyle(selected ? Color.primary : Color.secondary)
@@ -992,13 +972,13 @@ private struct EndpointEditor: View {
                                 Spacer(minLength: 6)
                                 if selected {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(Color.spark)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Color.primary)
                                 }
                             }
                             .padding(.horizontal, 8)
                             .frame(height: 26)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .fill(selected ? Color.raisedHover : Color.clear))
                             .contentShape(Rectangle())
                         }
