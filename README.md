@@ -47,7 +47,7 @@ There is no prebuilt binary: you build it yourself. The app is ad-hoc signed, no
 
 Then:
 
-1. Click the `>_✦` icon in the menu bar. The bar opens with a **Connect** card: paste your OrcaRouter API key (create one from **Get a key**) and press **Save & connect**.
+1. Click the `>_` icon in the menu bar. The bar opens with a **Connect** card: paste your OrcaRouter API key (create one from **Get a key**) and press **Save & connect**.
 2. Or open **Settings…** (⌘,) → **Endpoints** (the default tab): pick a preset or custom URL, paste the key, and press **Test & fetch models**. OrcaRouter's auto router is preselected, and the model popover in the bar searches the whole catalog by provider.
 3. Optional: fill in **Profile**.
 4. Type an idea in the bar and press **↩**.

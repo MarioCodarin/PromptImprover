@@ -278,7 +278,7 @@ private struct OptionsMenu: View {
 enum PromptGlyph {
     static let image: NSImage = {
         let img = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { _ in
-            NSColor(Color.spark).set()
+            NSColor(Color.paper).set()
             let chevron = NSBezierPath()
             chevron.lineWidth = 2
             chevron.lineCapStyle = .round
@@ -287,7 +287,8 @@ enum PromptGlyph {
             chevron.line(to: NSPoint(x: 9.5, y: 10))
             chevron.line(to: NSPoint(x: 4, y: 15))
             chevron.stroke()
-            NSBezierPath(roundedRect: NSRect(x: 11, y: 13.5, width: 6, height: 2), xRadius: 1, yRadius: 1).fill()
+            NSColor(Color.spark).set()
+            NSBezierPath(roundedRect: NSRect(x: 12, y: 4, width: 4, height: 12), xRadius: 1, yRadius: 1).fill()
             return true
         }
         img.isTemplate = false

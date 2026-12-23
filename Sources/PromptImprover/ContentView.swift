@@ -133,7 +133,7 @@ private struct QuestionRow: View {
     }
 }
 
-/// Sharp selectable option tile (nested 8pt radius) used for clarifying options and feedback tags.
+/// Selectable option tile used for clarifying options and feedback tags.
 struct Chip: View {
     let title: String
     let selected: Bool
@@ -142,11 +142,11 @@ struct Chip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if selected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.spark)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.primary)
                 }
                 Text(title)
                     .font(.ui)
@@ -154,16 +154,14 @@ struct Chip: View {
                     .lineLimit(1)
                 if isDefault && !selected {
                     Text("default")
-                        .font(.system(size: 10))
+                        .font(.meta)
                         .foregroundStyle(.tertiary)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(selected ? Color.spark.opacity(0.14) : Color.raised))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(selected ? Color.spark.opacity(0.55) : Color.hairline))
+                .fill(selected ? Color.raisedHover : Color.raised))
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -640,12 +638,11 @@ struct ErrorRow: View {
 
 // MARK: - Shared styling
 //
-// Direction: calm, exact, architectural. Neutral graphite ramp (#0E0E10 → #141416 → #1C1C1F),
-// hairline rules, off-white primary actions, and coral (#CC6B4D) reserved strictly for active
-// state, selection, the chevron mark, and the live progress edge.
+// Direction: terse, exact, quick. Flat graphite, hairlines, off-white primary actions.
+// Coral (#CC6B4D) only in the chevron mark, the cursor and the selection tint.
 
 extension Color {
-    /// Brand accent from the logo's spark, reserved for active state and key selections.
+    /// Brand accent, reserved for the cursor, the mark and text selection.
     static let spark = Color(red: 0.80, green: 0.42, blue: 0.30)
     /// Deepest neutral surface (Settings sidebar, inset panels).
     static let canvas = Color(red: 0.055, green: 0.055, blue: 0.063)
@@ -671,7 +668,8 @@ extension Font {
     static let meta = Font.system(size: 11)
     static let ui = Font.system(size: 12)
     static let heading = Font.system(size: 13, weight: .medium)
-    static let entry = Font.system(size: 14.5)
+    static let entry = Font.system(size: 15)
+    static let title = Font.system(size: 20, weight: .medium)
     static let figure = Font.system(size: 11, design: .monospaced)
 }
 
@@ -681,34 +679,41 @@ extension Animation {
 }
 
 extension View {
-    /// Unified dark graphite surface with hairline edge, subtle top highlight, and restrained shadow.
+    /// One flat surface with a hairline edge and a soft shadow.
     func card(padding: CGFloat = 0, radius: CGFloat = 16, focused: Bool = false) -> some View {
-        self.padding(padding)
-            .background(
-                ZStack(alignment: .top) {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(Color.barSurface.opacity(0.98))
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(LinearGradient(colors: [Color.white.opacity(0.035), .clear],
-                                             startPoint: .top, endPoint: .center))
-                        .frame(height: 36)
-                        .clipped()
-                }
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(focused ? Color.hairlineStrong : Color.hairline, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .shadow(color: .black.opacity(0.28), radius: 12, y: 6)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return self.padding(padding)
+            .background(shape.fill(Color.barSurface.opacity(0.98)))
+            .overlay(shape.strokeBorder(focused ? Color.hairlineStrong : Color.hairline, lineWidth: 1))
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.28), radius: 12, y: 8)
     }
 
-    /// Flat hairline card for Settings (no drop shadow inside a window).
+    /// A Settings section: no box, only a hairline under it.
     func settingsCard(padding: CGFloat = 16) -> some View {
-        self.padding(padding)
+        self.padding(.vertical, padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.barSurface))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline))
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.hairline).frame(height: 1) }
+    }
+}
+
+/// The signature: a coral block cursor, blinking only while the app is working.
+struct CursorMark: View {
+    var blinking = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if blinking && !reduceMotion {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                block.opacity(Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 0 ? 1 : 0.25)
+            }
+        } else {
+            block
+        }
+    }
+
+    private var block: some View {
+        RoundedRectangle(cornerRadius: 1).fill(Color.spark).frame(width: 7, height: 14)
     }
 }
 
@@ -732,7 +737,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(Color.inkOnPaper)
             .padding(.horizontal, 12)
-            .frame(height: 26)
+            .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.paper.opacity(configuration.isPressed ? 0.88 : 1)))
             .opacity(enabled ? 1 : 0.38)
@@ -747,12 +752,10 @@ struct QuietButtonStyle: ButtonStyle {
         configuration.label
             .font(.ui)
             .foregroundStyle(Color.primary.opacity(0.88))
-            .padding(.horizontal, 10)
-            .frame(height: 26)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(configuration.isPressed ? Color.raisedHover : Color.raised))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.hairline))
             .opacity(enabled ? 1 : 0.38)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.feedback, value: configuration.isPressed)
@@ -765,12 +768,11 @@ struct DestructiveButtonStyle: ButtonStyle {
         configuration.label
             .font(.ui)
             .foregroundStyle(Color.bad)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.bad.opacity(configuration.isPressed ? 0.16 : 0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.bad.opacity(0.24)))
+                .fill(Color.bad.opacity(configuration.isPressed ? 0.12 : 0)))
+            .contentShape(Rectangle())
             .opacity(enabled ? 1 : 0.38)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.feedback, value: configuration.isPressed)
