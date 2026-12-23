@@ -200,6 +200,19 @@ public enum PromptLinter {
         return (title, 1)
     }
 
+    /// Zero-based numbers of the lines that open a section, skipping fenced code. The app uses
+    /// this to typeset the finished prompt.
+    public static func headingLines(in text: String) -> Set<Int> {
+        var found: Set<Int> = []
+        var fenced = false
+        for (i, line) in text.components(separatedBy: "\n").enumerated() {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") || t.hasPrefix("~~~") { fenced.toggle() }
+            else if !fenced, headingTitle(of: line) != nil { found.insert(i) }
+        }
+        return found
+    }
+
     /// Every keyword that names a section, across every target.
     ///
     /// `sectionBody` needs to know whether a heading begins *some* section, not whether it begins

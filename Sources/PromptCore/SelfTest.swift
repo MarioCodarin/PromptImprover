@@ -15,6 +15,11 @@ public enum SelfTest {
             if condition { passes += 1 } else { failures.append((name, detail())) }
         }
 
+        // MARK: Outline
+
+        check("outline: headings outside fences only",
+              PromptLinter.headingLines(in: "# Goal\ntext\n```\n# comment\n```\n**Output**") == [0, 5])
+
         // MARK: Rubric
 
         let perfect = Diagnosis(scores: Dictionary(uniqueKeysWithValues: Axis.allCases.map {

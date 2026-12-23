@@ -28,8 +28,6 @@ struct QuestionsCard: View {
                 }
             }
 
-            Rectangle().fill(Color.hairline).frame(height: 1)
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(Array(vm.questions.enumerated()), id: \.element.id) { i, q in
@@ -39,8 +37,6 @@ struct QuestionsCard: View {
                 .padding(.vertical, 2)
             }
             .frame(maxHeight: max(240, ui.maxHeight * 0.52))
-
-            Rectangle().fill(Color.hairline).frame(height: 1)
 
             HStack(spacing: 8) {
                 Button("Skip") { vm.skipQuestions() }
@@ -82,7 +78,7 @@ private struct QuestionRow: View {
                 Text("\(number)")
                     .font(.figure.weight(.medium))
                     .foregroundStyle(.tertiary)
-                    .frame(width: 14, alignment: .leading)
+                    .frame(width: 16, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(question.question)
                         .font(.heading)
@@ -98,7 +94,7 @@ private struct QuestionRow: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if !question.options.isEmpty {
-                    FlowLayout(spacing: 6) {
+                    FlowLayout(spacing: 8) {
                         ForEach(Array(question.options.enumerated()), id: \.offset) { _, opt in
                             let isDefault = !question.default.isEmpty &&
                                 opt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ==
@@ -116,10 +112,9 @@ private struct QuestionRow: View {
                     .textFieldStyle(.plain)
                     .font(.ui)
                     .lineLimit(2...6)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
 
                 if !question.default.isEmpty {
                     Text("Default if skipped: \(question.default)")
@@ -128,7 +123,7 @@ private struct QuestionRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.leading, 22)
+            .padding(.leading, 24)
         }
     }
 }
@@ -170,42 +165,21 @@ struct Chip: View {
     }
 }
 
-// MARK: - Inline stage progress
-
-/// Quiet 2px indeterminate hairline sweep along the top edge of an active card.
-struct StageProgressBar: View {
-    let active: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if active {
-            if reduceMotion {
-                Rectangle()
-                    .fill(Color.spark.opacity(0.6))
-                    .frame(height: 2)
-                    .allowsHitTesting(false)
-            } else {
-                GeometryReader { geo in
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
-                        let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                        let w = geo.size.width * 0.28
-                        let x = -w + (geo.size.width + w) * t
-                        Rectangle()
-                            .fill(Color.spark.opacity(0.85))
-                            .frame(width: w, height: 2)
-                            .offset(x: x)
-                    }
-                }
-                .frame(height: 2)
-                .clipped()
-                .allowsHitTesting(false)
-                .transition(.opacity)
-            }
-        }
-    }
-}
-
 // MARK: - Result (compact preview)
+
+/// The prompt as a document: section headings bright, body quieter.
+private func styled(_ output: String) -> AttributedString {
+    let headings = PromptLinter.headingLines(in: output)
+    var result = AttributedString()
+    for (i, line) in output.components(separatedBy: "\n").enumerated() {
+        var part = AttributedString(i == 0 ? line : "\n" + line)
+        let heading = headings.contains(i)
+        part.font = .system(size: 12, weight: heading ? .medium : .regular, design: .monospaced)
+        part.foregroundColor = heading ? .primary : .primary.opacity(0.7)
+        result += part
+    }
+    return result
+}
 
 struct ResultPreview: View {
     @EnvironmentObject var vm: ImproverViewModel
@@ -215,19 +189,15 @@ struct ResultPreview: View {
             Group {
                 if vm.output.isEmpty {
                     HStack(spacing: 8) {
-                        Circle()
-                            .fill(Color.spark)
-                            .frame(width: 6, height: 6)
                         Text(vm.phase.label.isEmpty ? "Writing the prompt" : vm.phase.label)
                             .font(.ui)
                             .foregroundStyle(.secondary)
+                        CursorMark(blinking: true)
                     }
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 } else {
-                    Text(vm.output)
-                        .font(.system(size: 12, design: .monospaced))
-                        .lineSpacing(5)
-                        .foregroundStyle(Color.primary.opacity(0.9))
+                    Text(styled(vm.output))
+                        .lineSpacing(4)
                         .lineLimit(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .mask(LinearGradient(stops: [.init(color: .black, location: 0.62), .init(color: .clear, location: 1)],
@@ -238,11 +208,10 @@ struct ResultPreview: View {
             .contentShape(Rectangle())
             .onTapGesture { if !vm.output.isEmpty { vm.expanded = true } }
 
-            Rectangle().fill(Color.hairline).frame(height: 1)
-
             HStack(spacing: 8) {
                 if vm.isBusy {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        if !vm.output.isEmpty { CursorMark(blinking: true) }
                         Text(vm.phase.label)
                             .font(.meta)
                             .foregroundStyle(.secondary)
@@ -267,7 +236,6 @@ struct ResultPreview: View {
             .padding(.horizontal, 12)
             .frame(height: 44)
         }
-        .overlay(alignment: .top) { StageProgressBar(active: vm.isBusy) }
         .card()
     }
 
@@ -299,6 +267,7 @@ struct ExpandedResult: View {
                     .padding(.leading, 4)
 
                 if vm.isBusy {
+                    CursorMark(blinking: true)
                     Text(vm.phase.label)
                         .font(.meta)
                         .foregroundStyle(.secondary)
@@ -348,10 +317,8 @@ struct ExpandedResult: View {
             QualityPanel()
 
             ScrollView {
-                Text(vm.output)
-                    .font(.system(size: 12.5, design: .monospaced))
-                    .lineSpacing(6)
-                    .foregroundStyle(Color.primary.opacity(0.92))
+                Text(styled(vm.output))
+                    .lineSpacing(4)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24)
@@ -363,7 +330,6 @@ struct ExpandedResult: View {
                 Rectangle().fill(Color.hairline).frame(height: 1)
                 HStack(spacing: 8) {
                     Thumbs()
-                    Rectangle().fill(Color.hairline).frame(width: 1, height: 16)
                     HStack(spacing: 8) {
                         TextField("Refine (e.g. shorter, add a table, for Claude Code)",
                                   text: $vm.refineText, axis: .vertical)
@@ -375,17 +341,15 @@ struct ExpandedResult: View {
                             .buttonStyle(QuietButtonStyle())
                             .disabled(vm.refineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    .padding(.leading, 10)
+                    .padding(.leading, 12)
                     .padding(.trailing, 4)
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
             }
         }
-        .overlay(alignment: .top) { StageProgressBar(active: vm.isBusy) }
         .card()
     }
 
@@ -473,7 +437,7 @@ private struct Thumbs: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(ui.positive ? "What worked" : "What was off")
                 .font(.heading)
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: 8) {
                 ForEach(ui.positive ? FeedbackTag.positive : FeedbackTag.negative, id: \.self) { t in
                     Chip(title: t, selected: ui.tags.contains(t)) {
                         if ui.tags.contains(t) { ui.tags.remove(t) } else { ui.tags.insert(t) }
@@ -527,7 +491,7 @@ struct ConnectCard: View {
                 Circle()
                     .fill(Color.warn)
                     .frame(width: 6, height: 6)
-                    .padding(.top, 5)
+                    .padding(.top, 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Connect \(store.selected?.name ?? "provider")").font(.heading)
                     Text(subtitle)
@@ -576,14 +540,13 @@ struct ConnectCard: View {
             }
             .onChange(of: state.key) { if state.error != nil { state.error = nil } }
             .padding(.leading, 12)
-            .padding(.trailing, 6)
+            .padding(.trailing, 4)
             .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.raised))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline))
 
             if let err = state.error {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Circle().fill(Color.bad).frame(width: 5, height: 5)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(Color.bad).frame(width: 4, height: 4)
                     Text(err)
                         .font(.meta)
                         .foregroundStyle(Color.bad)
@@ -592,7 +555,7 @@ struct ConnectCard: View {
                 }
             }
         }
-        .card(padding: 16, radius: 14)
+        .card(padding: 16)
     }
 
     private func connect() async {
@@ -632,7 +595,7 @@ struct ErrorRow: View {
             .help("Dismiss")
             .accessibilityLabel("Dismiss error")
         }
-        .card(padding: 12, radius: 12)
+        .card(padding: 12)
     }
 }
 
