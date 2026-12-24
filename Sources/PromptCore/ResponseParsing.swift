@@ -52,22 +52,36 @@ public enum ResponseParsing {
                 continue
             }
 
-            if let hit = tags.lazy.compactMap({ tag in matchTag(at: idx, in: s, tag: tag.open).map { (tag, $0) } }).first {
-                activeTag = hit.0
-                depth = 1
-                idx = hit.1
-            } else if let hit = tags.lazy.compactMap({ tag in matchTag(at: idx, in: s, tag: tag.close).map { (tag, $0) } }).first {
-                // Only treat an orphan closer as a chat-template prefix if no output precedes it.
-                if out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    out = ""
-                } else {
-                    out.append(contentsOf: s[idx..<hit.1])
+            var matchedOpen = false
+            for tag in tags {
+                if let next = matchTag(at: idx, in: s, tag: tag.open) {
+                    activeTag = tag
+                    depth = 1
+                    idx = next
+                    matchedOpen = true
+                    break
                 }
-                idx = hit.1
-            } else {
-                out.append(s[idx])
-                idx = s.index(after: idx)
             }
+            if matchedOpen { continue }
+
+            var matchedClose = false
+            for tag in tags {
+                if let next = matchTag(at: idx, in: s, tag: tag.close) {
+                    // Only treat an orphan closer as a chat-template prefix if no output precedes it.
+                    if out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        out = ""
+                    } else {
+                        out.append(contentsOf: s[idx..<next])
+                    }
+                    idx = next
+                    matchedClose = true
+                    break
+                }
+            }
+            if matchedClose { continue }
+
+            out.append(s[idx])
+            idx = s.index(after: idx)
         }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
