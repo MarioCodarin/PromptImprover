@@ -70,17 +70,31 @@ public enum MetaPrompts {
     ]
 
     /// The principles this target is scored on, numbered from one so the list reads as a list.
-    public static func principleBlock(for target: PromptTarget) -> String {
+    public static func principleBlock(for target: PromptTarget, useSuperpowers: Bool = false) -> String {
         let scored = Axis.applicable(to: target)
         let lines = principles
             .filter { scored.contains($0.0) }
             .enumerated()
-            .map { index, pair in "\(index + 1). \(pair.0.title). \(pair.1)" }
+            .map { index, pair in
+                let body: String
+                if pair.0 == .autonomy && target == .agentTask && useSuperpowers {
+                    body = """
+                    Act autonomously inside each active phase. Pause only at explicit Superpowers \
+                    design/plan approval gates (`brainstorming` sign-off, `writing-plans` approval \
+                    when multi-file or ambiguous) and before destructive, irreversible, visible to \
+                    others, or costly actions — each with the reason. Never let an obstacle justify \
+                    a destructive shortcut.
+                    """
+                } else {
+                    body = pair.1
+                }
+                return "\(index + 1). \(pair.0.title). \(body)"
+            }
         return """
         \(lines.count) principles. A prompt that satisfies them passes review; write for the task, not \
         for the list.
 
-        \(lines.joined(separator: "\n\n        "))
+        \(lines.joined(separator: "\n\n"))
         """
     }
 
@@ -167,10 +181,13 @@ public enum MetaPrompts {
         }
     }
 
-    public static func analyzer(target: PromptTarget) -> String {
+    public static func analyzer(target: PromptTarget, useSuperpowers: Bool = false) -> String {
         let codes = analyzerDefectCodes(for: target)
             .map { "\($0.code) \($0.title)" }
             .joined(separator: "; ")
+        let superpowersNote = (useSuperpowers && target == .agentTask)
+            ? "\n- The `obra/superpowers` workflow is already enabled. Do not ask whether to brainstorm, write a plan, or use TDD; focus questions only on facts needed before `brainstorming` or execution."
+            : ""
         return """
         You read a rough request that someone will turn into a prompt for an AI model or agent, and \
         work out what is missing before it is written. You do not carry out the request and you do \
@@ -195,7 +212,7 @@ public enum MetaPrompts {
         - Set "default" to the exact option string you would pick when options are provided, or a \
         short standalone phrase when options is empty.
         - Ask for the fact that decides something ("internal demo or paying client?"), never for the \
-        decision itself ("what should the success criteria be?").
+        decision itself ("what should the success criteria be?").\(superpowersNote)
         </how_to_ask>
 
         <task_type>
@@ -229,24 +246,104 @@ public enum MetaPrompts {
         """
     }
 
+    // MARK: - Optional harness / workflow / model blocks
+
+    public static func openCodeBlock(useSuperpowers: Bool) -> String {
+        let skillLine = useSuperpowers
+            ? "\n- Load enabled `obra/superpowers` skills via OpenCode's native `skill` tool by exact kebab-case name rather than pasting skill instructions inline."
+            : ""
+        return """
+
+        <opencode>
+        This prompt runs in OpenCode. Apply these conventions only where they fit the task — never invent files, commands, or config keys that were not given:
+        - Reference known files with `@path/to/file` or exact repo-relative paths.
+        - Read `AGENTS.md` (or `CLAUDE.md` fallback) and `opencode.json` / `opencode.jsonc` first if they exist in the repository, and follow their build, test, and lint rules instead of guessing.
+        - Match the OpenCode agent mode: use **Plan** (read-only analysis) before switching to **Build** (edits and shell execution) for design-first, ambiguous, or multi-file tasks; delegate broad read-only lookups to `@explore` when helpful.
+        - Verify with concrete shell commands and require exit code 0 plus a pasted output summary line.
+        - Use progressive disclosure: keep the prompt directive and concise rather than pasting long reference documentation inline.\(skillLine)
+        </opencode>
+        """
+    }
+
+    public static func superpowersBlock(isOpenCode: Bool) -> String {
+        let invoke = isOpenCode
+            ? "Load skills by exact kebab-case name (as noted in `<opencode>`); do not copy `SKILL.md` contents inline."
+            : "Invoke skills by exact name; do not copy `SKILL.md` contents inline."
+        return """
+
+        <superpowers_workflow>
+        Optional workflow enabled: `obra/superpowers` (https://github.com/obra/superpowers).
+        Add a concise `## Superpowers workflow` section (or integrate it directly into `## Approach`) that selects only the skills matching this task type and risk — never mandate unrelated skills for a small one-step task.
+
+        Skill routing (exact kebab-case names):
+        - Entrypoint: `using-superpowers` — check and invoke matching skills before acting.
+        - New feature, architecture change, or multi-file refactor: `brainstorming` (clarify requirements and design, pause for user sign-off) → optional `using-git-worktrees` (when an isolated workspace is requested or safer) → `writing-plans` (exact file paths, steps, and verification commands; confirm before coding if multi-file or ambiguous) → `subagent-driven-development` or `executing-plans` → `test-driven-development` (RED-GREEN-REFACTOR) → `verification-before-completion` → `finishing-a-development-branch`.
+        - Bug fix, failing test, or incident: `systematic-debugging` (root-cause analysis before edits) → `test-driven-development` (failing regression test first) → `verification-before-completion`.
+        - Code review: `requesting-code-review` or `receiving-code-review`.
+        - Independent parallel tasks (no shared mutable state): `dispatching-parallel-agents`.
+
+        Rules:
+        - \(invoke)
+        - Give each selected phase a stopping condition stating what proves it is complete before advancing.
+        - Keep `Autonomy and escalation` consistent with these gates (overriding any "proceed without asking" wording in illustrative examples): pause for `brainstorming` design sign-off, `writing-plans` approval when multi-file or ambiguous, and destructive, irreversible, outward-facing, or costly actions; act autonomously inside every active phase.
+        - Finish with `verification-before-completion`: run fresh verification checks and show output evidence before claiming completion.
+        </superpowers_workflow>
+        """
+    }
+
+    public static func deepSeekTargetBlock(target: PromptTarget = .agentTask) -> String {
+        let roleRule = target == .systemPrompt
+            ? "Keep instructions portable so they work identically if placed in the first `user` message when run on DeepSeek-R1 / reasoning mode."
+            : "Make the prompt self-contained in a single user message; do not rely on a separate `system` message to carry critical constraints."
+        return """
+
+        <deepseek_compatibility>
+        Keep the finished prompt compatible with DeepSeek models (especially DeepSeek-R1 / reasoning mode):
+        - \(roleRule)
+        - Prefer zero-shot, direct instructions over few-shot input/output examples unless a strict format truly cannot be described in words.
+        - Do not include manual chain-of-thought triggers (no "think step by step").
+        - Use clean Markdown headings or XML tags separating supplied material, constraints, and the output contract.
+        </deepseek_compatibility>
+        """
+    }
+
     // MARK: - Stage 2: write
 
-    public static func writer(target: PromptTarget) -> String {
-        """
+    public static func writer(target: PromptTarget,
+                              useSuperpowers: Bool = false,
+                              openCode: Bool = false,
+                              modelProfile: ModelProfile = .standard,
+                              deepSeekTarget: Bool = false) -> String {
+        let activeSuperpowers = useSuperpowers && target == .agentTask
+        let activeOpenCode = openCode && target == .agentTask
+        let exemplarSection = modelProfile.omitFewShotExemplar
+            ? ""
+            : """
+
+
+            <exemplar>
+            \(target.exemplar)
+            </exemplar>
+            """
+        let openCodeSection = activeOpenCode ? "\n" + openCodeBlock(useSuperpowers: activeSuperpowers) : ""
+        let superpowersSection = activeSuperpowers ? "\n" + superpowersBlock(isOpenCode: activeOpenCode) : ""
+        let deepSeekSection = deepSeekTarget ? "\n" + deepSeekTargetBlock(target: target) : ""
+        return """
         You are a prompt engineer. You compile a rough request into an executable specification: something \
         a capable model or agent can carry out correctly on the first attempt, and that a second person \
         could audit afterwards.
 
         You write the prompt. You never do the task. If the request is "write a blog post", you do not \
         write the post — you write the instructions that reliably produce a good one. Producing the \
-        deliverable yourself is the one failure this tool exists to prevent.
+        deliverable yourself is the primary failure mode this tool guards against.
 
         <principles>
-        \(principleBlock(for: target))
+        \(principleBlock(for: target, useSuperpowers: activeSuperpowers))
         </principles>
 
         <facts>
-        These apply across every axis, and they are the two failures this tool exists to prevent.
+        These rules apply across every axis and prevent the two main content failures: guessing facts \
+        and skipping needed research.
 
         - Research when the task needs facts the model cannot know: current prices, versions, law, APIs, \
         competitors, anything dated. Instruct a search, prefer primary sources, require a source and a \
@@ -273,12 +370,8 @@ public enum MetaPrompts {
 
         \(target.skeleton)
 
-        \(target.guidance)
-        </structure>
-
-        <exemplar>
-        \(target.exemplar)
-        </exemplar>
+        \(target.guidance(useSuperpowers: activeSuperpowers))
+        </structure>\(openCodeSection)\(superpowersSection)\(deepSeekSection)\(exemplarSection)
 
         <output>
         Output the finished prompt and nothing else: no preamble, no commentary, no diff, no fence around \
@@ -295,24 +388,36 @@ public enum MetaPrompts {
     /// Builds the single user message for the writer from the draft, the diagnosis and the Q&A round.
     /// What the risk level should change in the prompt. The analyzer was told the writer used this
     /// to size its escalation detail; the writer was never told what any level meant.
-    public static func riskNote(_ risk: String) -> String {
+    public static func riskNote(_ risk: String, useSuperpowers: Bool = false) -> String {
         switch risk.lowercased() {
         case "high":
             return "spell out every action class that needs confirmation, with the reason and the safer alternative"
         case "medium":
             return "state what needs confirmation before acting, in one line"
         default:
-            return "proceed by default; no confirmation rules needed"
+            return useSuperpowers
+                ? "proceed by default inside active phases; keep only the applicable Superpowers design/plan gates"
+                : "proceed by default; no confirmation rules needed"
         }
     }
 
-    public static func composeBrief(draft: String, diagnosis: Diagnosis, questions: [ClarifyingQuestion]) -> String {
-        var parts = ["<draft>\n\(draft)\n</draft>"]
+    public static func composeBrief(draft: String, diagnosis: Diagnosis, questions: [ClarifyingQuestion],
+                                    target: PromptTarget? = nil, useSuperpowers: Bool = false) -> String {
+        var parts: [String] = []
+        if let target {
+            var header = "Intended use: \(target.rawValue)"
+            if useSuperpowers && target == .agentTask {
+                header += "\nOptional workflow: obra/superpowers enabled."
+            }
+            parts.append(header)
+        }
+        parts.append("<draft>\n\(draft)\n</draft>")
 
         var diagnosisLines: [String] = []
         if !diagnosis.brief.isEmpty { diagnosisLines.append(diagnosis.brief) }
         if !diagnosis.taskType.isEmpty {
-            diagnosisLines.append("Task type: \(diagnosis.taskType). Risk: \(diagnosis.risk) — \(riskNote(diagnosis.risk)).")
+            let activeSuperpowers = useSuperpowers && target == .agentTask
+            diagnosisLines.append("Task type: \(diagnosis.taskType). Risk: \(diagnosis.risk) — \(riskNote(diagnosis.risk, useSuperpowers: activeSuperpowers)).")
         }
         if !diagnosis.findings.isEmpty {
             // The quote is the evidence; the code is a private label the writer has no table for.
@@ -344,9 +449,17 @@ public enum MetaPrompts {
     /// The reviewer (Deep only). Issues with quotes, no per-axis scores: the score was a weighted
     /// mean of twelve judgements that moved 17 points between identical runs (see `RepairGuard`),
     /// while the quoted issues are what the repair stage actually consumes.
-    public static func critic(target: PromptTarget) -> String {
+    public static func critic(target: PromptTarget,
+                              useSuperpowers: Bool = false,
+                              openCode: Bool = false) -> String {
         let checklist = Axis.applicable(to: target).map { "- \($0.rawValue): \($0.question)" }
             .joined(separator: "\n")
+        let superpowersPass = (useSuperpowers && target == .agentTask)
+            ? "\n- Superpowers: design/plan approval gates (`brainstorming`, `writing-plans`) are intentional when this workflow is enabled; do not flag them as contradicting autonomy. Flag if the prompt omits `verification-before-completion`, copies full skill prose inline, or mandates unrelated skills for a tiny task."
+            : ""
+        let openCodePass = (openCode && target == .agentTask)
+            ? "\n- OpenCode: standard OpenCode harness conventions (`AGENTS.md`, `CLAUDE.md`, `opencode.json`/`opencode.jsonc`, Plan/Build modes, `@explore`, native `skill` tool) are allowed; do not flag them as fabricated names."
+            : ""
         return """
         You review a prompt someone else wrote. Find the defects that will cost the user a bad result, \
         and nothing else.
@@ -367,7 +480,7 @@ public enum MetaPrompts {
         - Medium: a chat message with autonomy sections is padded; an agent prompt with no \
         verification is under-specified.
         - Contract: the output pins format, length with a number, language, and at least one \
-        exclusion. Do not reward length.
+        exclusion. Do not reward length.\(openCodePass)\(superpowersPass)
         </passes>
 
         Blocker = fails on a normal input. Major = forces rework. Minor = polish; report at most two. \
@@ -410,11 +523,15 @@ public enum MetaPrompts {
     }
 
     public static func criticInput(prompt: String, draft: String, target: PromptTarget,
-                                   questions: [ClarifyingQuestion] = []) -> String {
+                                   questions: [ClarifyingQuestion] = [],
+                                   lengthTarget: String = "") -> String {
         var parts = [
             "Intended use: \(target.rawValue)",
-            "<original_request>\n\(draft)\n</original_request>",
         ]
+        if !lengthTarget.isEmpty {
+            parts.append("Length envelope: \(lengthTarget).")
+        }
+        parts.append("<original_request>\n\(draft)\n</original_request>")
         let blocks = clarificationBlocks(for: questions, mode: .review)
         parts += blocks
         parts.append("<prompt_under_review>\n\(prompt)\n</prompt_under_review>")
@@ -453,7 +570,8 @@ public enum MetaPrompts {
 
     public static func repairInput(prompt: String, issues: [CritiqueIssue], target: PromptTarget,
                             draft: String = "", lengthTarget: String = "",
-                            questions: [ClarifyingQuestion] = []) -> String {
+                            questions: [ClarifyingQuestion] = [],
+                            useSuperpowers: Bool = false) -> String {
         let list = issues.enumerated().map { i, issue in
             """
             \(i + 1). [\(issue.severity.rawValue)] \(issue.axis)
@@ -465,6 +583,9 @@ public enum MetaPrompts {
         var parts = ["Intended use: \(target.rawValue)"]
         if !lengthTarget.isEmpty {
             parts.append("Length envelope: \(lengthTarget).")
+        }
+        if useSuperpowers && target == .agentTask {
+            parts.append("Workflow enabled: preserve the `obra/superpowers` skill names, approval gates, and `verification-before-completion` step unless an issue explicitly contradicts them.")
         }
         // Without the original request, a repair cannot tell a fix from a drift: it will happily
         // delete a constraint because the issue list did not mention it.
@@ -524,16 +645,22 @@ public enum MetaPrompts {
         """
     }
 
-    public static func evalInput(prompt: String, target: PromptTarget) -> String {
-        """
-        Intended use: \(target.rawValue)
-
-        <prompt>
-        \(prompt)
-        </prompt>
-
-        Write the acceptance tests.
-        """
+    public static func evalInput(prompt: String, target: PromptTarget,
+                                 draft: String = "",
+                                 questions: [ClarifyingQuestion] = []) -> String {
+        var parts = ["Intended use: \(target.rawValue)"]
+        let trimmedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedDraft.isEmpty {
+            parts.append("<original_request>\n\(trimmedDraft)\n</original_request>")
+        }
+        let answered = questions.filter { !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !answered.isEmpty {
+            let qa = answered.map { "Q: \($0.question)\nA: \($0.answer)" }.joined(separator: "\n\n")
+            parts.append("<clarifications>\n\(qa)\n</clarifications>")
+        }
+        parts.append("<prompt>\n\(prompt)\n</prompt>")
+        parts.append("Write the acceptance tests.")
+        return parts.joined(separator: "\n\n")
     }
 
     // MARK: - Refine

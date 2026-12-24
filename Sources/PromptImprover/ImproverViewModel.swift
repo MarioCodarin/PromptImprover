@@ -36,12 +36,14 @@ final class ImproverViewModel: ObservableObject {
     @Published var draft = ""
     @Published var target: PromptTarget = .agentTask
     @Published var askQuestions = true
+    @Published var useSuperpowers = false { didSet { UserDefaults.standard.set(useSuperpowers, forKey: Self.superpowersKey) } }
     @Published var rigor: Rigor = .standard { didSet { UserDefaults.standard.set(rigor.rawValue, forKey: Self.rigorKey) } }
 
     /// The depth and target this run was started with. The menus can change mid-run; scoring and
     /// rating must use what the run was actually built for.
     private(set) var runRigor: Rigor = .standard
     private(set) var runTarget: PromptTarget = .agentTask
+    private(set) var runUseSuperpowers = false
 
     @Published var phase: Phase = .idle
     @Published var analysis = ""
@@ -78,9 +80,11 @@ final class ImproverViewModel: ObservableObject {
     }
 
     static let rigorKey = "improver.rigor"
+    static let superpowersKey = "improver.useSuperpowers"
 
     init() {
         if let s = UserDefaults.standard.string(forKey: Self.rigorKey), let r = Rigor(rawValue: s) { rigor = r }
+        useSuperpowers = UserDefaults.standard.bool(forKey: Self.superpowersKey)
     }
 
     private var pipeline: PromptPipeline?
@@ -144,8 +148,10 @@ final class ImproverViewModel: ObservableObject {
         self.client = client
         runTarget = target
         runRigor = rigor
+        runUseSuperpowers = target == .agentTask && useSuperpowers
         pipeline = PromptPipeline(request: .init(draft: draft, target: target, rigor: rigor,
-                                                 model: model, profile: profile),
+                                                 model: model, profile: profile,
+                                                 useSuperpowers: runUseSuperpowers),
                                   transport: client)
         error = nil; analysis = ""; questions = []; output = ""; history = []; lastGood = nil; expanded = false
         diagnosis = nil; critique = nil; lint = nil; evalSuite = nil; calls = 0

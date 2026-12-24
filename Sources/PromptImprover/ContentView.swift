@@ -334,7 +334,7 @@ struct ExpandedResult: View {
                 HStack(spacing: 8) {
                     Thumbs()
                     HStack(spacing: 8) {
-                        TextField("Refine (e.g. shorter, add a table, for Claude Code)",
+                        TextField("Refine (e.g. shorter, add a table, for OpenCode)",
                                   text: $vm.refineText, axis: .vertical)
                             .textFieldStyle(.plain)
                             .font(.ui)

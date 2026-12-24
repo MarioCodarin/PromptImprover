@@ -12,19 +12,61 @@ public enum ResponseParsing {
     /// wrapper fence stripped. Idempotent, so a repair that re-emits clean text is unaffected.
     public static func finalize(_ raw: String) -> String { unfence(stripThinking(raw)) }
 
-    /// Removes <think>…</think> blocks some reasoning models emit inline: an unclosed one mid-stream, and an
-    /// orphan </think> (chat templates that put the opening tag in the prompt, so only the closing tag comes back).
+    /// Removes `<think>…</think>` and `<reasoning>…</reasoning>` blocks some reasoning models emit
+    /// inline: case-insensitive, depth-tracked (so nested tags don't leak inner tails), unclosed
+    /// blocks mid-stream, and orphan closing tags at the start of a reply.
     public static func stripThinking(_ s: String) -> String {
-        var out = s
-        if let close = out.range(of: "</think>"),
-           out.range(of: "<think>", range: out.startIndex..<close.lowerBound) == nil {
-            out.removeSubrange(out.startIndex..<close.upperBound)
+        let tags: [(open: String, close: String)] = [
+            ("<think>", "</think>"),
+            ("<reasoning>", "</reasoning>"),
+        ]
+        func matchTag(at idx: String.Index, in str: String, tag: String) -> String.Index? {
+            guard let end = str.index(idx, offsetBy: tag.count, limitedBy: str.endIndex),
+                  str[idx..<end].lowercased() == tag else { return nil }
+            return end
         }
-        while let start = out.range(of: "<think>") {
-            if let end = out.range(of: "</think>", range: start.upperBound..<out.endIndex) {
-                out.removeSubrange(start.lowerBound..<end.upperBound)
+        var out = ""
+        out.reserveCapacity(s.count)
+        var idx = s.startIndex
+        var activeTag: (open: String, close: String)?
+        var depth = 0
+
+        while idx < s.endIndex {
+            // Fast skip when current char cannot start any tag.
+            if s[idx] != "<" {
+                if activeTag == nil { out.append(s[idx]) }
+                idx = s.index(after: idx)
+                continue
+            }
+            if let active = activeTag {
+                if let next = matchTag(at: idx, in: s, tag: active.open) {
+                    depth += 1
+                    idx = next
+                } else if let next = matchTag(at: idx, in: s, tag: active.close) {
+                    depth -= 1
+                    idx = next
+                    if depth == 0 { activeTag = nil }
+                } else {
+                    idx = s.index(after: idx)
+                }
+                continue
+            }
+
+            if let hit = tags.lazy.compactMap({ tag in matchTag(at: idx, in: s, tag: tag.open).map { (tag, $0) } }).first {
+                activeTag = hit.0
+                depth = 1
+                idx = hit.1
+            } else if let hit = tags.lazy.compactMap({ tag in matchTag(at: idx, in: s, tag: tag.close).map { (tag, $0) } }).first {
+                // Only treat an orphan closer as a chat-template prefix if no output precedes it.
+                if out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    out = ""
+                } else {
+                    out.append(contentsOf: s[idx..<hit.1])
+                }
+                idx = hit.1
             } else {
-                out.removeSubrange(start.lowerBound..<out.endIndex)
+                out.append(s[idx])
+                idx = s.index(after: idx)
             }
         }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)

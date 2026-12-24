@@ -43,7 +43,7 @@ python3 Tests/mock_llm.py "$PORT" >/dev/null 2>&1 &
 MOCK=$!
 # EXIT does not run when the shell is killed, which left the port held and the next run talking
 # to a corpse. Trap the signals too, and wait for the child so the port is actually free.
-cleanup() { kill "$MOCK" 2>/dev/null; wait "$MOCK" 2>/dev/null; }
+cleanup() { kill "$MOCK" 2>/dev/null; wait "$MOCK" 2>/dev/null; rm -f "${LABELED:-}"; }
 trap cleanup EXIT INT TERM
 for _ in $(seq 1 40); do
   curl -sf "http://127.0.0.1:$PORT/v1/models" >/dev/null 2>&1 && break
@@ -182,8 +182,17 @@ expect "an unknown e2e target is rejected" 64 "unknown target" \
 expect "lint without a file prints usage" 64 "usage: PromptImprover --lint" \
   -- "$BIN" --lint
 # Every prompt has to be reachable, or the documented before/after diff misses half of them.
-expect "dump-prompts covers every stage and target" 0 "14 prompts" \
+expect "dump-prompts covers every stage and target" 0 "16 prompts" \
   -- "$BIN" --dump-prompts
+
+expect "superpowers flag reaches writer and critic on the wire" 0 "gate: PASS" \
+  -- "$BIN" --e2e "$BASE/superpowers/v1" --key k --model mock --rigor Deep --superpowers
+
+expect "deepseek-reasoner merges system into user and omits temperature (Deep)" 0 "gate: PASS" \
+  -- "$BIN" --e2e "$BASE/deepseek-r1/v1" --key k --model deepseek-reasoner --rigor Deep
+
+expect "deepseek-chat keeps standard role=system and temperature" 0 "gate: PASS" \
+  -- "$BIN" --e2e "$BASE/deepseek-r1/v1" --key k --model deepseek-chat --rigor Standard
 
 # The revert branch of RepairGuard is the policy both callers share, and the reason strings the
 # panel renders come from it. It was covered only by offline unit cases, never end to end. The run

@@ -23,10 +23,12 @@ public struct PromptPipeline {
         public var rigor: Rigor
         public var model: String
         public var profile: String?
+        public var useSuperpowers: Bool
 
-        public init(draft: String, target: PromptTarget, rigor: Rigor, model: String, profile: String? = nil) {
+        public init(draft: String, target: PromptTarget, rigor: Rigor, model: String,
+                    profile: String? = nil, useSuperpowers: Bool = false) {
             self.draft = draft; self.target = target; self.rigor = rigor
-            self.model = model; self.profile = profile
+            self.model = model; self.profile = profile; self.useSuperpowers = useSuperpowers
         }
     }
 
@@ -84,7 +86,8 @@ public struct PromptPipeline {
         self.request = request
         self.transport = transport
         self.engine = PromptEngine(client: transport, model: request.model, target: request.target,
-                                   profile: request.profile, draft: request.draft)
+                                   profile: request.profile, draft: request.draft,
+                                   useSuperpowers: request.useSuperpowers)
     }
 
     /// Below this much budget, a repair is not started: it would be cut off and thrown away.
@@ -131,7 +134,9 @@ public struct PromptPipeline {
         let started = Date()
         let writeBudget = fixed ?? Budget(deadline: started.addingTimeInterval(Self.writeCap))
         let unanswered = questions.filter { $0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
-        let brief = MetaPrompts.composeBrief(draft: request.draft, diagnosis: diagnosis ?? .empty, questions: questions)
+        let brief = MetaPrompts.composeBrief(draft: request.draft, diagnosis: diagnosis ?? .empty,
+                                             questions: questions, target: request.target,
+                                             useSuperpowers: request.useSuperpowers)
 
         return AsyncThrowingStream { out in
             let task = Task {
@@ -247,7 +252,7 @@ public struct PromptPipeline {
                         }
                         out.yield(.stage(.tests))
                         do {
-                            suite = try await engine.tests(prompt: best.text, budget: budget)
+                            suite = try await engine.tests(prompt: best.text, questions: questions, budget: budget)
                             calls += 1
                             if let suite { out.yield(.tests(suite)) }
                         } catch is CancellationError {

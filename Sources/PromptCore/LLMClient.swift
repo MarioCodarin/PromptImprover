@@ -360,6 +360,7 @@ public struct LLMClient: LLMTransport {
         // stage of every run until the user cleared the field by hand.
         var opts = options
         if opts.reasoningEffort == nil { opts.reasoningEffort = endpoint.reasoningEffort }
+        if ModelProfile.detect(model: model).omitTemperature { opts.temperature = nil }
         // Start from what this endpoint has already told us it does not accept.
         if rejected.contains("stream_options") { opts.streamOptions = false }
         if rejected.contains("response_format") { opts.jsonMode = false }
@@ -395,7 +396,7 @@ public struct LLMClient: LLMTransport {
                 // A gateway that rejects one optional parameter should cost a retry, not the run.
                 if case .http(400, let body) = err {
                     let lower = body.lowercased()
-                    if opts.jsonMode, lower.contains("response_format") {
+                    if opts.jsonMode, lower.contains("response_format") || lower.contains("json_object") {
                         opts.jsonMode = false
                         rejected.add("response_format")
                         continue
@@ -561,18 +562,37 @@ public struct LLMClient: LLMTransport {
 
     private func body(_ system: String, _ messages: [ChatMessage], _ model: String, _ o: Options) -> [String: Any] {
         let msgs = messages.map { ["role": $0.role.rawValue, "content": $0.content] }
+        let profile = ModelProfile.detect(model: model)
         switch endpoint.format {
         case .openAI:
+            let wireMessages: [[String: String]]
+            if profile.mergeSystemIntoUser {
+                if system.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    wireMessages = msgs
+                } else {
+                    let block = "<instructions>\n\(system)\n</instructions>"
+                    if let first = msgs.first, first["role"] == "user" {
+                        var merged = msgs
+                        let content = first["content"] ?? ""
+                        merged[0]["content"] = content.isEmpty ? block : "\(block)\n\n\(content)"
+                        wireMessages = merged
+                    } else {
+                        wireMessages = [["role": "user", "content": block]] + msgs
+                    }
+                }
+            } else {
+                wireMessages = [["role": "system", "content": system]] + msgs
+            }
             var b: [String: Any] = [
                 "model": model,
                 "stream": true,
-                "messages": [["role": "system", "content": system]] + msgs,
+                "messages": wireMessages,
             ]
             // Without this the provider omits usage entirely on a streamed reply. Omitted on the
             // retry if the gateway rejects the parameter.
             if o.streamOptions { b["stream_options"] = ["include_usage": true] }
             if let effort = o.reasoningEffort { b["reasoning_effort"] = effort }
-            if let t = o.temperature { b["temperature"] = t }
+            if !profile.omitTemperature, let t = o.temperature { b["temperature"] = t }
             if let m = o.maxTokens { b["max_tokens"] = m }
             if o.jsonMode { b["response_format"] = ["type": "json_object"] }
             return b
@@ -580,7 +600,7 @@ public struct LLMClient: LLMTransport {
             var b: [String: Any] = ["model": model, "stream": true,
                                     "max_tokens": o.maxTokens ?? o.outputCeiling ?? 16000,
                                     "system": system, "messages": msgs]
-            if let t = o.temperature { b["temperature"] = t }
+            if !profile.omitTemperature, let t = o.temperature { b["temperature"] = t }
             return b
         }
     }

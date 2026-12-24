@@ -245,7 +245,8 @@ public enum PromptLinter {
         // Sections the skeleton offers that no target strictly requires, so a bolded one still
         // terminates the section above it instead of being swallowed as content.
         for extra in ["input", "constraint", "non-goal", "verification", "priorit",
-                      "autonomy", "escalation", "assumption", "default", "decision", "note"] {
+                      "autonomy", "escalation", "assumption", "default", "decision", "note",
+                      "superpowers"] {
             if !seen.contains(extra) { seen.append(extra) }
         }
         return seen
@@ -284,14 +285,22 @@ public enum PromptLinter {
         }
     }
 
-    /// Body of the first section whose heading matches any keyword, up to the next heading.
+    /// Body of the first section whose heading matches any keyword, up to the next peer heading.
     static func sectionBody(_ lines: [String], matching keywords: [String]) -> String {
         var capturing = false
+        var sectionDepth = 0
         var out: [String] = []
         for line in lines {
             let t = line.trimmingCharacters(in: .whitespaces)
             if let h = headingTitle(of: line) {
                 if capturing {
+                    // Deeper `#` headings (e.g. `### Skill routing` inside `## Approach`) are
+                    // child sub-headings and stay inside the captured section.
+                    let isMarkdownHeading = t.hasPrefix("#")
+                    if isMarkdownHeading && h.depth > sectionDepth {
+                        out.append(t)
+                        continue
+                    }
                     // A heading ends the section only when it names a *different* section. Ending
                     // at the next heading of any kind made a bolded sub-title inside a section —
                     // `**Quality bar**` above the criteria — empty the body, which silently
@@ -302,7 +311,10 @@ public enum PromptLinter {
                     if namesThis || !namesOther { continue }
                     break
                 }
-                if keywords.contains(where: { h.title.contains($0) }) { capturing = true }
+                if keywords.contains(where: { h.title.contains($0) }) {
+                    capturing = true
+                    sectionDepth = h.depth
+                }
                 continue
             }
             if capturing { out.append(t) }

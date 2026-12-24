@@ -63,14 +63,11 @@ struct PromptImproverApp: App {
         }
         if let i = args.firstIndex(of: "--e2e") {
             guard let config = E2E.parse(Array(args[i...])) else {
-                // The usage line listed seven of the eleven flags `E2E.parse` accepts, so a
-                // mistyped run hid the four that would have fixed it: --effort, --price-in,
-                // --price-out and --answer-questions.
                 FileHandle.standardError.write(Data("""
                 usage: PromptImprover --e2e <baseURL> [--key K] [--model M] [--format openai|anthropic] \
                 [--draft TEXT] [--target \"Agent task\"] [--rigor Fast|Standard|Deep] [--answer-questions] \
-                [--effort low|medium|high|none|minimal|xhigh|max] [--out FILE] [--price-in N] [--price-out N] \
-                [--json]
+                [--superpowers] [--effort low|medium|high|none|minimal|xhigh|max] [--deadline S] \
+                [--stall S] [--out FILE] [--price-in N] [--price-out N] [--json]
 
                 """.utf8))
                 exit(64)

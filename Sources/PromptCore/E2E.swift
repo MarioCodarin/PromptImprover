@@ -29,6 +29,8 @@ public enum E2E {
         /// path is exercisable. Without it the harness can only ever simulate a user who skipped
         /// every question, and `silent-defaults` fires where the app would be clean.
         var answerQuestions = false
+        /// Enable optional obra/superpowers workflow instructions for agent tasks.
+        var useSuperpowers = false
         /// Overrides for the run's budget, so the time-limit paths are testable in seconds.
         var deadline: TimeInterval?
         var stall: TimeInterval?
@@ -106,6 +108,8 @@ public enum E2E {
                 }
             case "--answer-questions":
                 c.answerQuestions = true
+            case "--superpowers":
+                c.useSuperpowers = true
             case "--deadline":
                 guard let v = next().flatMap(Double.init), v > 0 else { return nil }
                 c.deadline = v; i += 1
@@ -129,7 +133,8 @@ public enum E2E {
                                 reasoningEffort: c.effort)
         let client = LLMClient(endpoint: endpoint, apiKey: c.key)
         let pipeline = PromptPipeline(request: .init(draft: c.draft, target: c.target, rigor: c.rigor,
-                                                     model: c.model, profile: nil),
+                                                     model: c.model, profile: nil,
+                                                     useSuperpowers: c.useSuperpowers),
                                       transport: client)
         let started = Date()
         // The app's budget unless a flag overrides it; an override applies to every call.

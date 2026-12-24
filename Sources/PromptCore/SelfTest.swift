@@ -1270,6 +1270,165 @@ public enum SelfTest {
         check("watchdog: the deadline outranks the first-byte allowance",
               late.check(now: t0.addingTimeInterval(2)) == .deadline)
 
+        // MARK: OpenCode, optional Superpowers, DeepSeek & linter fixes
+
+        check("limits: 'at least 300' vs 'fewer than 200' conflicts",
+              PromptLinter.lint(good + "\nWrite at least 300 words and fewer than 200 words.\n",
+                                target: .agentTask, unansweredQuestions: 0)
+                  .issues.contains { $0.id == "limit-conflict-words" })
+        check("limits: 'at most 300' and 'fewer than 200' are both ceilings",
+              !PromptLinter.lint(good + "\nWrite at most 300 words and fewer than 200 words.\n",
+                                 target: .agentTask, unansweredQuestions: 0)
+                  .issues.contains { $0.id == "limit-conflict-words" })
+        check("limits: 'no fewer than 200' vs 'at most 150' conflicts",
+              PromptLinter.lint(good + "\nWrite no fewer than 200 words and at most 150 words.\n",
+                                target: .agentTask, unansweredQuestions: 0)
+                  .issues.contains { $0.id == "limit-conflict-words" })
+        check("limits: 'overall'/'admin'/'coverage' do not trigger 'over'/'min'",
+              !PromptLinter.lint(good + "\nKeep overall 200 words, admin 50 lines, and coverage 100 lines.\n",
+                                 target: .agentTask, unansweredQuestions: 0)
+                  .issues.contains { $0.id.hasPrefix("limit-conflict") })
+
+        let sepArtefact = PromptLinter.lint(
+            good + "\nReturn the output as JSON.\nAlso output a Markdown summary alongside it.\nReturn the output as CSV.\n",
+            target: .agentTask, unansweredQuestions: 0)
+        check("formats: separate artefact format is excluded from conflict detail",
+              sepArtefact.issues.first(where: { $0.id == "format-conflict" })
+                  .map { !$0.detail.contains("markdown") } ?? false,
+              sepArtefact.issues.first(where: { $0.id == "format-conflict" })?.detail ?? "no issue")
+
+        let otherPartDetail = PromptLinter.lint(
+            good + "\nReturn the summary as JSON. Return the summary as CSV. Return the appendix as Markdown.\n",
+            target: .agentTask, unansweredQuestions: 0)
+        check("formats: non-conflicting format on another part is excluded from conflict detail",
+              otherPartDetail.issues.first(where: { $0.id == "format-conflict" })
+                  .map { $0.detail.contains("json") && $0.detail.contains("csv") && !$0.detail.contains("markdown") } ?? false,
+              otherPartDetail.issues.first(where: { $0.id == "format-conflict" })?.detail ?? "no issue")
+
+        let twoVerbsTwoParts = PromptLinter.lint(
+            good + "\nWrite the summary, and output the appendix in Markdown. Output the summary in JSON.\n",
+            target: .agentTask, unansweredQuestions: 0)
+        check("formats: in-object matches the part right before 'in <format>'",
+              !twoVerbsTwoParts.issues.contains { $0.id == "format-conflict" },
+              twoVerbsTwoParts.issues.map(\.id).joined(separator: ","))
+
+        let prefixFormat = PromptLinter.lint(
+            good + "\nOutput the summary in tablet form, and output the appendix in table.\n",
+            target: .agentTask, unansweredQuestions: 0)
+        check("formats: in-object uses backwards match to avoid prefix collision",
+              !prefixFormat.issues.contains { $0.id == "format-conflict" },
+              prefixFormat.issues.map(\.id).joined(separator: ","))
+
+        let twoFloors = PromptLinter.lint(
+            good + "\nWrite no fewer than 200 words and at least 150 words.\n",
+            target: .agentTask, unansweredQuestions: 0)
+        check("limits: two floors including 'no fewer than' do not conflict",
+              !twoFloors.issues.contains { $0.id.hasPrefix("limit-conflict") })
+
+        let withWorkflow = """
+        ## Objective
+        Ship feature.
+
+        ## Superpowers workflow
+        Invoke `brainstorming`, then `writing-plans`.
+
+        ## Context
+        Existing repo.
+        """.components(separatedBy: "\n")
+        check("linter: Superpowers workflow heading terminates the preceding section body",
+              !PromptLinter.sectionBody(withWorkflow, matching: ["objective"]).contains("brainstorming"))
+
+        let nestedApproach = """
+        ## Approach
+        Follow the phases below.
+
+        ### Skill routing
+        Use `systematic-debugging`.
+
+        ## Output contract
+        One PR.
+        """.components(separatedBy: "\n")
+        check("linter: deeper ### sub-heading stays inside parent ## section body",
+              PromptLinter.sectionBody(nestedApproach, matching: ["approach"]).contains("systematic-debugging"))
+
+        check("modelProfile: detects DeepSeek-R1 and deepseek-reasoner",
+              ModelProfile.detect(model: "deepseek-reasoner") == .deepSeekReasoner
+                  && ModelProfile.detect(model: "deepseek/deepseek-r1") == .deepSeekReasoner
+                  && ModelProfile.detect(model: "deepseek-r1-0528") == .deepSeekReasoner)
+        check("modelProfile: leaves DeepSeek-V3 and other models standard",
+              ModelProfile.detect(model: "deepseek-chat") == .standard
+                  && ModelProfile.detect(model: "deepseek/deepseek-v3") == .standard
+                  && ModelProfile.detect(model: "anthropic/claude-sonnet-4.6") == .standard)
+
+        let r1Writer = MetaPrompts.writer(target: .agentTask, modelProfile: .deepSeekReasoner, deepSeekTarget: true)
+        let stdWriter = MetaPrompts.writer(target: .agentTask, modelProfile: .standard)
+        let dsSysWriter = MetaPrompts.writer(target: .systemPrompt, deepSeekTarget: true)
+        check("deepseek: R1 writer omits few-shot exemplar and adds compatibility block",
+              !r1Writer.contains("<exemplar>") && r1Writer.contains("<deepseek_compatibility>")
+                  && stdWriter.contains("<exemplar>") && !stdWriter.contains("<deepseek_compatibility>"))
+        check("deepseek: systemPrompt compatibility wording does not forbid system prompts",
+              dsSysWriter.contains("work identically if placed in the first `user` message")
+                  && !dsSysWriter.contains("do not rely on a separate `system` message"))
+        check("thinking: strips <reasoning>, nested, cross-tag, and mixed-case blocks",
+              ResponseParsing.stripThinking("<reasoning>scratch</reasoning>\n# Final") == "# Final"
+                  && ResponseParsing.stripThinking("</reasoning>\n# Final") == "# Final"
+                  && ResponseParsing.stripThinking("<THINK>outer <think>inner</think> tail</think>FINAL") == "FINAL"
+                  && ResponseParsing.stripThinking("# Title\n<reasoning>about </think></reasoning>\nBody") == "# Title\n\nBody"
+                  && ResponseParsing.stripThinking("<reasoning>unclosed mid-stream") == ""
+                  && ResponseParsing.stripThinking("# Title\nMentions </reasoning> literally") == "# Title\nMentions </reasoning> literally")
+
+        check("opencode: detects from profile or draft",
+              PromptTarget.isOpenCode(draft: "fix bug", profile: "Usually runs prompts in: OpenCode")
+                  && PromptTarget.isOpenCode(draft: "Write an OpenCode task", profile: nil)
+                  && !PromptTarget.isOpenCode(draft: "fix bug", profile: "Usually runs prompts in: Claude Code"))
+        check("endpoint: DeepSeek preset is available",
+              Endpoint.presets.contains { $0.name == "DeepSeek" && $0.baseURL == "https://api.deepseek.com/v1" })
+
+        let defaultAgentWriter = MetaPrompts.writer(target: .agentTask)
+        check("superpowers: disabled by default",
+              !defaultAgentWriter.contains("<superpowers_workflow>")
+                  && !defaultAgentWriter.contains("using-superpowers"))
+        let spOpenCodeWriter = MetaPrompts.writer(target: .agentTask, useSuperpowers: true, openCode: true)
+        check("superpowers: enabled injects skill routing and OpenCode skill tool guidance",
+              spOpenCodeWriter.contains("using-superpowers")
+                  && spOpenCodeWriter.contains("brainstorming")
+                  && spOpenCodeWriter.contains("writing-plans")
+                  && spOpenCodeWriter.contains("test-driven-development")
+                  && spOpenCodeWriter.contains("verification-before-completion")
+                  && spOpenCodeWriter.contains("systematic-debugging")
+                  && spOpenCodeWriter.contains("AGENTS.md")
+                  && spOpenCodeWriter.contains("opencode.jsonc")
+                  && spOpenCodeWriter.contains("native `skill` tool"))
+        check("superpowers: aligns autonomy wording and riskNote with approval gates",
+              !spOpenCodeWriter.contains("Autonomy: act by default.")
+                  && MetaPrompts.riskNote("low", useSuperpowers: true).contains("Superpowers"))
+        check("superpowers: analyzer, critic, and repair stay aligned",
+              MetaPrompts.analyzer(target: .agentTask, useSuperpowers: true).contains("obra/superpowers")
+                  && MetaPrompts.critic(target: .agentTask, useSuperpowers: true, openCode: true).contains("\n- Superpowers:")
+                  && !MetaPrompts.critic(target: .agentTask, useSuperpowers: true, openCode: true).contains("\n        - Superpowers:")
+                  && MetaPrompts.critic(target: .agentTask, useSuperpowers: true, openCode: true).contains("\n- OpenCode:")
+                  && MetaPrompts.repairInput(prompt: "p", issues: [], target: .agentTask, useSuperpowers: true).contains("obra/superpowers"))
+        check("superpowers: ignored on non-agent targets",
+              !MetaPrompts.writer(target: .chat, useSuperpowers: true, openCode: true).contains("<superpowers_workflow>")
+                  && !MetaPrompts.writer(target: .systemPrompt, useSuperpowers: true, openCode: true).contains("<superpowers_workflow>"))
+        check("meta: principleBlock has no 8-space leading indentation",
+              !MetaPrompts.principleBlock(for: .agentTask).contains("\n        2. "))
+        check("meta: composeBrief includes target when supplied",
+              MetaPrompts.composeBrief(draft: "x", diagnosis: Diagnosis(), questions: [], target: .agentTask, useSuperpowers: true)
+                  .contains("Intended use: Agent task"))
+        check("meta: criticInput includes lengthTarget when supplied",
+              MetaPrompts.criticInput(prompt: "p", draft: "d", target: .agentTask, lengthTarget: "under 900 words")
+                  .contains("under 900 words"))
+        check("meta: evalInput includes original_request and clarifications",
+              MetaPrompts.evalInput(prompt: "p", target: .agentTask, draft: "my task",
+                                    questions: [ClarifyingQuestion(question: "Who?", why: "", options: [], answer: "Devs")])
+                  .contains("<original_request>")
+                  && MetaPrompts.evalInput(prompt: "p", target: .agentTask, draft: "my task",
+                                           questions: [ClarifyingQuestion(question: "Who?", why: "", options: [], answer: "Devs")])
+                  .contains("A: Devs"))
+        check("e2e: --superpowers flag parses",
+              E2E.parse(["--e2e", "https://example.test/v1", "--superpowers"])?.useSuperpowers == true)
+
         // MARK: Report
 
         let total = passes + failures.count
@@ -1346,6 +1505,10 @@ public enum SelfTest {
             items.append(("critic[\(slug)]", MetaPrompts.critic(target: target)))
             items.append(("tests[\(slug)]", MetaPrompts.evalSuite(target: target)))
         }
+        items.append(("writer[agent-task+opencode+superpowers]",
+                      MetaPrompts.writer(target: .agentTask, useSuperpowers: true, openCode: true)))
+        items.append(("writer[agent-task+deepseek-r1]",
+                      MetaPrompts.writer(target: .agentTask, modelProfile: .deepSeekReasoner, deepSeekTarget: true)))
         items.append(("repair", MetaPrompts.repair))
         items.append(("refine", MetaPrompts.refineInstruction("<the user's revision instruction>")))
         var total = 0

@@ -249,6 +249,8 @@ private struct OptionsMenu: View {
             .pickerStyle(.inline)
             Divider()
             Toggle("Ask clarifying questions", isOn: $vm.askQuestions)
+            Toggle("Use Superpowers workflow", isOn: $vm.useSuperpowers)
+                .disabled(vm.target != .agentTask)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "slider.horizontal.3")
@@ -263,7 +265,7 @@ private struct OptionsMenu: View {
         .tint(Color.secondary)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("\(vm.rigor.rawValue): \(vm.rigor.blurb) · Questions \(vm.askQuestions ? "on" : "off")")
+        .help("\(vm.rigor.rawValue): \(vm.rigor.blurb) · Questions \(vm.askQuestions ? "on" : "off") · Superpowers \(vm.target == .agentTask && vm.useSuperpowers ? "on" : "off")")
     }
 }
 

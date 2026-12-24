@@ -23,6 +23,10 @@ The first path segment selects a failure mode, so plumbing can be tested without
     /revert/v1/...     the repair is worse than the original, so RepairGuard must keep the original
     /polish/v1/...     the critique objects only to minors on a prompt that already passes: no repair call
     /fabricate/v1/...  the critique reports a fabricated figure on that same prompt: must repair
+    /superpowers/v1/.. asserts obra/superpowers instructions reach the wire
+    /deepseek-r1/v1/.. enforces DeepSeek-R1 rules (merged user instructions, no system role, no temperature)
+    /stall/v1/...      accepts the write and goes silent so the stall watchdog fires
+    /drip/v1/...       streams slowly so the deadline fires
 """
 
 import json
@@ -250,7 +254,17 @@ TESTS = {
 
 
 def classify(system: str, messages: list) -> str:
-    s = system.lower()
+    # DeepSeek-R1 mode folds instructions into <instructions>…</instructions> in messages[0].
+    if system:
+        s = system.lower()
+    elif messages:
+        first = messages[0].get("content", "")
+        if "<instructions>" in first and "</instructions>" in first:
+            s = first.split("<instructions>", 1)[1].split("</instructions>", 1)[0].lower()
+        else:
+            s = first.lower()
+    else:
+        s = ""
     if "diagnostic stage" in s or "what is missing before it is written" in s:
         return "diagnosis"
     if "verification stage" in s or "review a prompt someone else wrote" in s:
@@ -344,7 +358,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = self.path.lstrip("/").split("/")
         mode = "normal"
         if parts and parts[0] in ("truncate", "retry", "nojson", "anthropic", "strict", "revert",
-                                  "polish", "fabricate", "slow", "garbage", "stall", "drip"):
+                                  "polish", "fabricate", "slow", "garbage", "stall", "drip",
+                                  "deepseek-r1", "superpowers"):
             mode = parts[0]
             parts = parts[1:]
         return mode, "/" + "/".join(parts)
@@ -390,6 +405,35 @@ class Handler(BaseHTTPRequestHandler):
                 print("MOCK-400 reasoning_effort", flush=True)
                 self._json(400, {"error": {"message": "Unrecognized request argument supplied: reasoning_effort"}})
                 return
+
+        # Superpowers wire check: ensure enabled workflow actually reaches writer and critic.
+        if mode == "superpowers" and kind in ("write", "critique"):
+            combined = system + "\n" + "\n".join(str(m.get("content", "")) for m in messages)
+            if "using-superpowers" not in combined and "obra/superpowers" not in combined:
+                self._json(400, {"error": {"message": f"superpowers mode missing skill guidance on {kind}"}})
+                return
+
+        # DeepSeek-R1 wire check: merged user instructions, no system role, and no temperature.
+        if mode == "deepseek-r1":
+            has_system = any(m.get("role") == "system" for m in messages)
+            model = str(req.get("model", "")).lower()
+            if "deepseek-reasoner" in model or "deepseek-r1" in model or "deepseek_r1" in model:
+                if has_system:
+                    self._json(400, {"error": {"message": "deepseek-r1 mode rejected role=system"}})
+                    return
+                if not messages or messages[0].get("role") != "user" or "<instructions>" not in str(messages[0].get("content", "")):
+                    self._json(400, {"error": {"message": "deepseek-r1 mode expected merged <instructions> in first user message"}})
+                    return
+                if "temperature" in req:
+                    self._json(400, {"error": {"message": "deepseek-r1 mode rejected temperature"}})
+                    return
+            else:
+                if not has_system:
+                    self._json(400, {"error": {"message": "standard model unexpectedly dropped role=system"}})
+                    return
+                if kind == "diagnosis" and "temperature" not in req:
+                    self._json(400, {"error": {"message": "standard model unexpectedly dropped temperature on diagnosis"}})
+                    return
 
         # A gateway that takes its time. The state machine's mid-stage behaviour — Stop during
         # "Checking it against the rubric…" — is only observable if the stage lasts long enough to

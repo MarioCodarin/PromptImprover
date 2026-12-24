@@ -6,17 +6,46 @@ public enum PromptTarget: String, CaseIterable, Identifiable {
     case chat = "Chat message"
     public var id: String { rawValue }
 
+    /// True when the prompt targets OpenCode (from user profile or the draft itself).
+    public static func isOpenCode(draft: String, profile: String?) -> Bool {
+        let d = draft.lowercased()
+        let p = (profile ?? "").lowercased()
+        return p.contains("opencode") || d.contains("opencode")
+    }
+
+    /// True when the prompt targets DeepSeek (or runs on DeepSeek-R1 / reasoner).
+    public static func isDeepSeekTarget(draft: String, profile: String?, modelProfile: ModelProfile) -> Bool {
+        if modelProfile == .deepSeekReasoner { return true }
+        let d = draft.lowercased()
+        let p = (profile ?? "").lowercased()
+        return d.contains("deepseek") || p.contains("deepseek")
+    }
+
     /// What the writer must know about the medium it is writing for.
-    public var guidance: String {
+    public var guidance: String { guidance(useSuperpowers: false) }
+
+    public func guidance(useSuperpowers: Bool) -> String {
         switch self {
         case .agentTask:
+            let autonomy = useSuperpowers
+                ? """
+                - Autonomy: act autonomously inside each active phase. Pause for user confirmation at \
+                Superpowers design/plan gates (`brainstorming` sign-off, `writing-plans` approval when \
+                multi-file or ambiguous) and before destructive, irreversible, visible to others, or \
+                costly actions — naming why for each.
+                - Persistence: finish through `verification-before-completion`, not just the plan. Do not \
+                claim completion without fresh command output or observable evidence.
+                """
+                : """
+                - Autonomy: act by default. Name the action classes that need confirmation first — destructive, \
+                irreversible, visible to others, costly — and say why, instead of a blanket "ask if unsure".
+                - Persistence: finish the work, not the plan. If the task is large, decompose it and confirm each \
+                sub-request is complete before yielding.
+                """
             return """
             TARGET: an autonomous agent in a harness with tools (Claude Code, Codex, OpenCode, a custom loop).
             Address it in second person. It will run unattended, so it needs:
-            - Autonomy: act by default. Name the action classes that need confirmation first — destructive, \
-            irreversible, visible to others, costly — and say why, instead of a blanket "ask if unsure".
-            - Persistence: finish the work, not the plan. If the task is large, decompose it and confirm each \
-            sub-request is complete before yielding.
+            \(autonomy)
             - Escalation: when a requirement conflicts with what it finds on the ground, report the conflict \
             and the reading it chose. Obstacles never justify destructive shortcuts.
             - Verification: a named check per success criterion, and the evidence to show for it.

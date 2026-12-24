@@ -572,18 +572,18 @@ public enum LinterChecks {
                 // ordinary English, but "output the log in CSV" is a contract — and dropping the
                 // pattern entirely, as an earlier version did, meant the plainest way of naming
                 // two output formats declared neither.
-                let inObject = t.range(
+                let inObjectRange = t.range(
                     of: "\\b(output|outputs|return|returns|respond|reply|deliver|produce|emit|write|"
                         + "format|submit|render|send|give)\\b[^.]{0,24}?\\bin \(f)\\b",
-                    options: .regularExpression) != nil
-                let names = inObject
-                    || t.contains("output \(f)") || t.contains("as \(f)")
-                    || t.contains("format: \(f)")
-                    || t.contains("format is \(f)") || t.contains("return \(f)")
-                    || t.contains("emit \(f)") || t.contains("emit a \(f)")
-                    || t.contains("a \(f) file") || t.contains("\(f) document")
-                    || t.contains("\(f) report") || t.contains("\(f) summary")
-                guard names else { continue }
+                    options: .regularExpression)
+                let phrasePatterns = [
+                    "output \(f)", "as \(f)", "format: \(f)", "format is \(f)",
+                    "return \(f)", "emit \(f)", "emit a \(f)",
+                    "a \(f) file", "\(f) document", "\(f) report", "\(f) summary"
+                ]
+                let matchRange = inObjectRange.flatMap { t.range(of: "in \(f)", options: .backwards, range: $0) }
+                    ?? phrasePatterns.compactMap { t.range(of: $0) }.first
+                guard let matchRange else { continue }
                 // The sanctioned resolution is "state which conditions choose between them", and
                 // the issue's own fix text says so. Recognising only "or"/"either" meant a prompt
                 // that had done exactly that was still failed for it.
@@ -602,7 +602,7 @@ public enum LinterChecks {
                 // as JSON, and the appendix as a Markdown file" is two contracts for two
                 // deliverables; without this it read as one contract with two formats, which is
                 // the false positive `limits` was narrowed to avoid in the same release.
-                return nearestPart(in: t, before: t.range(of: f)?.lowerBound)
+                return nearestPart(in: t, before: matchRange.lowerBound)
             }
             return nil
         }
@@ -637,12 +637,15 @@ public enum LinterChecks {
             guard let part = declares(f), !declaresSeparateArtefact(f) else { continue }
             pairs.append((f, part))
         }
-        let declared = formats.filter { declares($0) != nil }
-        var conflict = false
+        var conflicting = Set<String>()
         for (i, a) in pairs.enumerated() {
-            for b in pairs[(i + 1)...] where a.part == b.part { conflict = true }
+            for b in pairs[(i + 1)...] where a.part == b.part {
+                conflicting.insert(a.format)
+                conflicting.insert(b.format)
+            }
         }
-        guard conflict else { return nil }
+        guard !conflicting.isEmpty else { return nil }
+        let declared = pairs.map(\.format).filter { conflicting.contains($0) }
         return PromptLinter.Issue(id: "format-conflict", severity: .major, title: "Conflicting output formats",
                      detail: "Declares \(declared.joined(separator: ", ")) without an either/or.",
                      fix: "Pick one format, or state which conditions choose between them.")
@@ -655,9 +658,23 @@ public enum LinterChecks {
     static func limits(_ c: LintContext) -> Issue? {
         let lines = c.lines
         let globalUnits = ["words", "characters", "pages", "lines"]
-        let lowerBound = ["min", "minimum", "at least", "no fewer than", "fewer than", "over", "above", "≥", "from"]
-        let upperBound = ["max", "maximum", "under", "at most", "no more than", "below", "limit", "≤", "up to"]
+        let lowerBound = ["min", "minimum", "at least", "no fewer than", "over", "above", "≥", "from"]
+        let upperBound = ["max", "maximum", "under", "at most", "no more than", "fewer than", "below", "limit", "≤", "up to"]
         let anyBound = lowerBound + upperBound + ["between", "roughly", "about", "around", "approx"]
+        func hasPhrase(_ haystack: String, _ phrase: String) -> Bool {
+            var from = haystack.startIndex
+            let firstIsWord = phrase.first.map { $0.isLetter || $0.isNumber } ?? false
+            let lastIsWord = phrase.last.map { $0.isLetter || $0.isNumber } ?? false
+            while let r = haystack.range(of: phrase, range: from..<haystack.endIndex) {
+                let before = r.lowerBound == haystack.startIndex ? nil : haystack[haystack.index(before: r.lowerBound)]
+                let after = r.upperBound == haystack.endIndex ? nil : haystack[r.upperBound]
+                let cleanBefore = !firstIsWord || (before.map { !$0.isLetter && !$0.isNumber } ?? true)
+                let cleanAfter = !lastIsWord || (after.map { !$0.isLetter && !$0.isNumber } ?? true)
+                if cleanBefore && cleanAfter { return true }
+                from = r.upperBound
+            }
+            return false
+        }
         // Two parts of one deliverable may each carry a budget: "the summary at least 300 words;
         // the appendix at most 200". A bound is therefore scoped to the artefact named nearest
         // before it, and only bounds on the *same* artefact (or on the whole deliverable) can
@@ -676,7 +693,7 @@ public enum LinterChecks {
             var bounds: [Bound] = []
             for line in lines {
                 let lowerLine = line.lowercased()
-                guard anyBound.contains(where: { lowerLine.contains($0) }) else { continue }
+                guard anyBound.contains(where: { hasPhrase(lowerLine, $0) }) else { continue }
                 // "1,000 words" is one thousand, not zero.
                 let cleaned = lowerLine.replacingOccurrences(of: ",", with: "")
                 let tokens = cleaned.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
@@ -704,9 +721,9 @@ public enum LinterChecks {
                     // Classify by the bound word nearest the number, not by the unit alone:
                     // "at least 250 words … at most 600 words" is a range, not a conflict.
                     let context = tokens[max(0, i - 4)..<i].joined(separator: " ")
-                    if lowerBound.contains(where: { context.contains($0) }) {
+                    if lowerBound.contains(where: { hasPhrase(context, $0) }) {
                         bounds.append(Bound(value: n, isFloor: true, part: part))
-                    } else if upperBound.contains(where: { context.contains($0) }) {
+                    } else if upperBound.contains(where: { hasPhrase(context, $0) }) {
                         bounds.append(Bound(value: n, isFloor: false, part: part))
                     }
                 }

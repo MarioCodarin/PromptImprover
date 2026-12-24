@@ -85,6 +85,7 @@ public struct Endpoint: Codable, Identifiable, Hashable {
         .orcaRouter,
         .openAI,
         Endpoint(name: "Anthropic", baseURL: "https://api.anthropic.com/v1", format: .anthropic),
+        Endpoint(name: "DeepSeek", baseURL: "https://api.deepseek.com/v1"),
         Endpoint(name: "OpenRouter", baseURL: "https://openrouter.ai/api/v1"),
         Endpoint(name: "Ollama (local)", baseURL: "http://localhost:11434/v1"),
     ]
